@@ -90,6 +90,7 @@ model Tour {
   events       Event[]
   alerts       Alert[]
   document     OrderDocument?
+  distance     TourDistance?
 
   @@index([vehicleId, status])
   @@index([previousTourId])
@@ -843,4 +844,27 @@ model VehicleStop {
   @@unique([vehicleId, startAt])
   @@index([vehicleId, endAt])
   @@index([endAt])
+}
+
+/// Kilometres of one tour (owner, 30.11.2026): the odometer when the truck arrived at the first stop and when it finished the last
+/// (or now, while the tour runs), plus the odometer at each stop for the kilometres between stops. Counted from the stored
+/// Webfleet positions while they still exist (5 days) and kept with the tour.
+model TourDistance {
+  id String @id @default(cuid())
+  tourId String @unique
+  vehicleId String
+  startAt DateTime
+  endAt DateTime?
+  startOdometerKm Float?
+  endOdometerKm Float?
+  km Float?
+  /// The tour is done and its last reading is in: never counted again.
+  final Boolean @default(false)
+  /// [{ "stopId", "arrivedKm", "completedKm" }]
+  pointsJson String @default("[]")
+  updatedAt DateTime @updatedAt
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, startAt])
 }

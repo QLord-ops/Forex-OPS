@@ -49,6 +49,8 @@ const modelOrder = [
   "vehicleDayDistance",
   "vehicleStop",
   "tour",
+  // Kilometres of a tour belong to it.
+  "tourDistance",
   "stop",
   "leg",
   "event",
@@ -146,6 +148,9 @@ function assertRelations(data) {
     requireId(tourIds.has(row.tourId), `Leg ${row.id} has missing tour ${row.tourId}`);
     requireId(stopIds.has(row.fromStopId), `Leg ${row.id} has missing origin stop ${row.fromStopId}`);
     requireId(stopIds.has(row.toStopId), `Leg ${row.id} has missing destination stop ${row.toStopId}`);
+  }
+  for (const row of data.tourDistance) {
+    requireId(tourIds.has(row.tourId), `TourDistance ${row.id} has missing tour ${row.tourId}`);
   }
   for (const model of ["event", "alert"]) {
     for (const row of data[model]) {
