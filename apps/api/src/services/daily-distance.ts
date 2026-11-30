@@ -45,6 +45,29 @@ export function tripKm(trips: WebfleetTrip[], start: Date, end: Date, now: Date)
 
 const parse = (raw: string | null) => { try { return raw ? JSON.parse(raw) as unknown : null; } catch { return null; } };
 
+export type OdometerReading = Reading;
+type TelemetryDb = Pick<PrismaClient, 'vehicleTelemetry'>;
+
+/** The odometer at a moment: the newest stored reading before it that has one. */
+export async function odometerBefore(db: TelemetryDb, vehicleId: string, at: Date): Promise<Reading | null> {
+  const rows = await db.vehicleTelemetry.findMany({ where: { vehicleId, recordedAt: { lt: at } }, orderBy: { recordedAt: 'desc' }, take: LOOKBACK_ROWS, select: { recordedAt: true, rawJson: true } });
+  for (const row of rows) {
+    const km = vehicleStateFromPayload(parse(row.rawJson)).odometerKm;
+    if (km !== null) return { at: row.recordedAt, km };
+  }
+  return null;
+}
+
+/** The first stored odometer reading inside [start, end): for a span that began before the oldest kept position. */
+export async function firstOdometerIn(db: TelemetryDb, vehicleId: string, start: Date, end: Date): Promise<Reading | null> {
+  const rows = await db.vehicleTelemetry.findMany({ where: { vehicleId, recordedAt: { gte: start, lt: end } }, orderBy: { recordedAt: 'asc' }, take: LOOKBACK_ROWS, select: { recordedAt: true, rawJson: true } });
+  for (const row of rows) {
+    const km = vehicleStateFromPayload(parse(row.rawJson)).odometerKm;
+    if (km !== null) return { at: row.recordedAt, km };
+  }
+  return null;
+}
+
 /**
  * Kilometres per truck and Berlin day (owner, 30.11.2026). The odometer in the stored Webfleet positions gives the day:
  * the reading at its end minus the reading at its start. A standing truck keeps one row, so a day without movement is 0 km.
@@ -56,32 +79,14 @@ export class DailyDistanceService {
 
   constructor(private readonly db: Db, private readonly trips: Trips = () => [], private readonly retentionDays = telemetryRetentionDays()) {}
 
-  private async odometerBefore(vehicleId: string, at: Date): Promise<Reading | null> {
-    const rows = await this.db.vehicleTelemetry.findMany({ where: { vehicleId, recordedAt: { lt: at } }, orderBy: { recordedAt: 'desc' }, take: LOOKBACK_ROWS, select: { recordedAt: true, rawJson: true } });
-    for (const row of rows) {
-      const km = vehicleStateFromPayload(parse(row.rawJson)).odometerKm;
-      if (km !== null) return { at: row.recordedAt, km };
-    }
-    return null;
-  }
-
-  private async firstOdometerIn(vehicleId: string, start: Date, end: Date): Promise<Reading | null> {
-    const rows = await this.db.vehicleTelemetry.findMany({ where: { vehicleId, recordedAt: { gte: start, lt: end } }, orderBy: { recordedAt: 'asc' }, take: LOOKBACK_ROWS, select: { recordedAt: true, rawJson: true } });
-    for (const row of rows) {
-      const km = vehicleStateFromPayload(parse(row.rawJson)).odometerKm;
-      if (km !== null) return { at: row.recordedAt, km };
-    }
-    return null;
-  }
-
   /** One day of one truck; null when neither the odometer nor the trips say anything. */
   async dayOf(binding: Binding, day: string, now: Date): Promise<{ km: number; source: DistanceSource; odometerStartKm: number | null; odometerEndKm: number | null } | null> {
     const start = dayStartOf(day);
     const dayEnd = dayStartOf(addDays(day, 1));
     if (start.getTime() > now.getTime()) return null;
     const end = new Date(Math.min(dayEnd.getTime(), now.getTime() + 1));
-    const [before, last] = await Promise.all([this.odometerBefore(binding.vehicleId, start), this.odometerBefore(binding.vehicleId, end)]);
-    const first = before ?? await this.firstOdometerIn(binding.vehicleId, start, end);
+    const [before, last] = await Promise.all([odometerBefore(this.db, binding.vehicleId, start), odometerBefore(this.db, binding.vehicleId, end)]);
+    const first = before ?? await firstOdometerIn(this.db, binding.vehicleId, start, end);
     const km = kmBetween(first, last);
     if (km !== null && first && last) return { km, source: 'ODOMETER', odometerStartKm: first.km, odometerEndKm: last.km };
     const byTrips = tripKm(this.trips(binding.externalId, binding.externalNumber), start, end, now);

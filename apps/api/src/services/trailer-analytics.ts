@@ -9,8 +9,12 @@ export type TrailerVehicle = { vehicleId: string; vehicleNumber: string; tours: 
 export type TrailerUse = {
   trailer: string; tours: number; days: number; firstAt: string; lastAt: string;
   vehicles: TrailerVehicle[]; orders: string[]; currentVehicle: { id: string; vehicleNumber: string } | null;
+  /** The Berlin days of the period it was on a tour, for the usage calendar. */
+  usedDays: string[];
+  /** Kilometres of its tours (TourDistance); null when none is counted yet. */
+  km: number | null;
 };
-export type IdleTrailer = { trailer: string; lastAt: string; lastVehicleNumber: string };
+export type IdleTrailer = { trailer: string; lastAt: string; lastVehicleNumber: string; idleDays: number };
 export type TrailerReport = {
   from: string; to: string; trailers: TrailerUse[];
   /** Our trailers seen in earlier tours that did not drive in the period. */
@@ -24,13 +28,14 @@ type TourRow = {
   id: string; orderNumber: string; trailerPlate: string | null; createdAt: Date;
   plannedStartAt: Date | null; actualStartAt: Date | null; completedAt: Date | null;
   vehicle: { id: string; vehicleNumber: string };
+  distance?: { km: number | null } | null;
 };
 
 const startOf = (tour: Pick<TourRow, 'actualStartAt' | 'plannedStartAt' | 'createdAt'>) => tour.actualStartAt ?? tour.plannedStartAt ?? tour.createdAt;
 
 /** Which of our GÖ-FX trailers drove in the period, how often, on how many days and behind which trucks (from the tours). */
 export async function trailerReport(db: Db, period: Period, now = new Date()): Promise<TrailerReport> {
-  const select = { id: true, orderNumber: true, trailerPlate: true, createdAt: true, plannedStartAt: true, actualStartAt: true, completedAt: true, vehicle: { select: { id: true, vehicleNumber: true } } } as const;
+  const select = { id: true, orderNumber: true, trailerPlate: true, createdAt: true, plannedStartAt: true, actualStartAt: true, completedAt: true, vehicle: { select: { id: true, vehicleNumber: true } }, distance: { select: { km: true } } } as const;
   const [candidates, earlier, coupled] = await Promise.all([
     db.tour.findMany({ where: { status: { in: DRIVEN }, OR: [{ completedAt: null }, { completedAt: { gte: period.start } }] }, select }) as Promise<TourRow[]>,
     db.tour.findMany({ where: { status: { in: DRIVEN }, trailerPlate: { not: null } }, select }) as Promise<TourRow[]>,
@@ -72,7 +77,9 @@ export async function trailerReport(db: Db, period: Period, now = new Date()): P
       firstAt: new Date(Math.min(...starts)).toISOString(), lastAt: new Date(Math.max(...ends)).toISOString(),
       vehicles: [...vehicles.values()].sort((a, b) => b.tours - a.tours || a.vehicleNumber.localeCompare(b.vehicleNumber, 'de', { numeric: true })),
       orders: [...new Set(entry.tours.map((tour) => tour.orderNumber))],
-      currentVehicle: onTruck.get(trailer) ?? null
+      currentVehicle: onTruck.get(trailer) ?? null,
+      usedDays: [...entry.days].sort(),
+      km: entry.tours.some((tour) => tour.distance?.km != null) ? Math.round(entry.tours.reduce((sum, tour) => sum + (tour.distance?.km ?? 0), 0) * 10) / 10 : null
     };
   }).sort((a, b) => b.days - a.days || b.tours - a.tours || a.trailer.localeCompare(b.trailer, 'de', { numeric: true }));
 
@@ -83,7 +90,7 @@ export async function trailerReport(db: Db, period: Period, now = new Date()): P
     const at = tour.completedAt ?? startOf(tour);
     if (at.getTime() >= period.end.getTime()) continue;
     const known = lastSeen.get(trailer);
-    if (!known || Date.parse(known.lastAt) < at.getTime()) lastSeen.set(trailer, { trailer, lastAt: at.toISOString(), lastVehicleNumber: tour.vehicle.vehicleNumber });
+    if (!known || Date.parse(known.lastAt) < at.getTime()) lastSeen.set(trailer, { trailer, lastAt: at.toISOString(), lastVehicleNumber: tour.vehicle.vehicleNumber, idleDays: Math.max(0, Math.floor((Math.min(now.getTime(), period.end.getTime()) - at.getTime()) / 86_400_000)) });
   }
   const idle = [...lastSeen.values()].sort((a, b) => a.lastAt.localeCompare(b.lastAt));
   return { from: period.from, to: period.to, trailers, idle, other };
