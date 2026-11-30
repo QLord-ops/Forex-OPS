@@ -954,6 +954,7 @@ export function splitTourRemarkStops(value: string, learned: LearnedImportRules 
 
 // Registration codes written next to a place: the Sendungsnummer suffix "477339", Abladestelle/Entladezone "070A".
 const REFERENCE_TOKEN = /^(?:\d{4,}|\d{2,}[A-Z]{1,2})$/iu;
+const SHORT_PLACE_CODE = /^\d{2,3}$/u;
 
 /**
  * "MB Düsseldorf 477339 070A" → place "MB Düsseldorf", references 477339 and 070A; "070D LG" → no place, reference
@@ -972,7 +973,8 @@ function tourRemarkLabelParts(member: string, learned: LearnedImportRules): Tour
     if (index === 0 && /^(?:\d{1,3}|\d{5})$/u.test(word) && /^\p{L}/u.test(parts[1] ?? "")) { postalPrefix = word; continue; }
     const key = normalizeRouteText(word);
     if (key in learned.ignoreLabels) cargo = cargo ?? learned.ignoreLabels[key] ?? null;
-    else if (REFERENCE_TOKEN.test(word)) references.push(word.toLocaleUpperCase("de-DE"));
+    // "MB Sindelfingen 131 LG": a short number after the place is its Abladestelle (table «Abl. 131»), never the town (30.11).
+    else if (REFERENCE_TOKEN.test(word) || (index > 0 && SHORT_PLACE_CODE.test(word))) references.push(word.toLocaleUpperCase("de-DE"));
     else words.push(raw);
   }
   // A learned label of several words ("leer gut") is dropped as a whole.
