@@ -344,6 +344,35 @@ describe("PDF Auftrag import", () => {
     expect(codes).toContain("TABLE_STOPS_NOT_IN_TOUR_REMARKS");
   });
 
+  it("reads 'MB Sindelfingen 131 LG --> Brose Berlin + Lager': the short Abladestelle code 131 is a reference, not the city (Schnellecke 71125151, 30.11.2026)", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ output_text: JSON.stringify({
+      drafts: [{
+        orderNumber: "71125151", vehicleNumber: null, vehiclePlate: "B-CY7446", trailerPlate: "TF-S7001",
+        departmentCompany: "Schnellecke Transportlogistik GmbH", departmentAddress: "Rudolf-Diesel-Straße 2, 14974 Ludwigsfelde", departmentCity: "Ludwigsfelde", departmentSourcePage: 1,
+        tourRemarks: "MB Sindelfingen 131 LG --> Brose Berlin + Lager", tourRemarksSourcePage: 1,
+        stops: [
+          { sequence: 1, type: "LOAD", company: "Mercedes-Benz AG / Werk 050", address: "Calwer Straße, 71063 Sindelfingen", city: "Sindelfingen", appointmentDateLocal: "2026-12-01",
+            sourceExcerpt: "Mercedes-Benz AG / Werk 050 Calwer Straße D 71063 Sindelfingen 6100513672-16248023", referenceNumbers: ["6100513672-16248023", "710693556"], loadingMeters: 9, sourcePage: 1, confidence: 0.85 },
+          { sequence: 2, type: "UNLOAD", company: "Brose Fahrzeugteile GmbH & Co. KG Berlin", address: "Sickingenstr. 28-38, 10553 Berlin", city: "Berlin", appointmentDateLocal: "2026-12-02", sourcePage: 1, confidence: 0.85 },
+          { sequence: 3, type: "UNLOAD", company: "Schnellecke Transportlogistik GmbH", address: "Rudolf-Diesel-Straße 2, 14974 Ludwigsfelde", city: "Ludwigsfelde", sourceExcerpt: "Abteilung", sourcePage: 1, confidence: 0.7 }
+        ], warnings: []
+      }], warnings: []
+    }) }), { status: 200 })) as unknown as typeof fetch;
+
+    const result = await importPdfPreview(Buffer.from("%PDF-1.7"), "transportauftrag.pdf", { apiKey: "test-key", fetchImpl, now: new Date("2026-11-30T12:00:00Z") });
+    const draft = result.drafts[0];
+    expect(draft.stops.map((stop) => [stop.type, stop.company, stop.city])).toEqual([
+      ["LOAD", "Mercedes-Benz AG / Werk 050", "Sindelfingen"],
+      ["UNLOAD", "Brose Fahrzeugteile GmbH & Co. KG Berlin", "Berlin"],
+      ["UNLOAD", "Schnellecke Transportlogistik GmbH", "Ludwigsfelde"]
+    ]);
+    expect(draft.stops[0].address).toBe("Calwer Straße, 71063 Sindelfingen");
+    expect(draft.stops[0].referenceNumbers).toContain("131");
+    expect(draft.stops[0].instructions).toBe("Leergut");
+    expect(draft.stops.some((stop) => stop.city === "131" || stop.address === "131")).toBe(false);
+    expect(draft.warnings.map((warning) => warning.code)).not.toContain("TOUR_REMARKS_STOP_NOT_FOUND");
+  });
+
   it("applies learned rules: an alias matches the printed row, an ignored label makes no stop, a stop type flips, and the model sees the rules", async () => {
     const learned = {
       aliases: { lmt: "Logistik Müller Transport GmbH" }, ignoreLabels: { xy: null }, stopTypes: { "schnellecke transportlogistik gmbh ludwigsfelde": "UNLOAD" as const },
@@ -384,6 +413,11 @@ describe("PDF Auftrag import", () => {
     const route = parseTourRemarksRoute("MB Düsseldorf 477339 070A & 070D LG --> Lager")!;
     expect(route.map((stop) => [stop.type, stop.label, stop.cityHint])).toEqual([["LOAD", "MB Düsseldorf", "Düsseldorf"], ["UNLOAD", "Lager", ""]]);
     expect(route[0]).toMatchObject({ references: ["477339", "070A", "070D"], cargo: "Leergut" });
+    expect(parseTourRemarksRoute("MB Sindelfingen 131 LG --> Brose Berlin + Lager")?.map((stop) => [stop.label, stop.cityHint, stop.references])).toEqual([
+      ["MB Sindelfingen", "Sindelfingen", ["131"]], ["Brose Berlin", "Berlin", []], ["Lager", "", []]
+    ]);
+    // A postcode start before the town stays a postcode, not a code.
+    expect(parseTourRemarksRoute("87 Wolfertschwenden für VW Kassel")?.[0]).toMatchObject({ label: "Wolfertschwenden", postalPrefix: "87", references: [] });
     expect(parseTourRemarksRoute("Seifert & BLG Bremen für VW Kassel 4711")?.map((stop) => [stop.label, stop.references])).toEqual([
       ["Seifert Bremen", []], ["BLG Bremen", []], ["VW Kassel", ["4711"]]
     ]);
