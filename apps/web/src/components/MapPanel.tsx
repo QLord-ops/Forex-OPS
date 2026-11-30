@@ -17,6 +17,7 @@ import { roadShieldLabel, roadShields, visibleShields } from '../lib/road-shield
 import { THEME_EVENT, currentTheme, type Theme } from '../lib/theme'
 import type { Coordinate, CurrentPosition, RoadSegment, TrafficSegment, Tour } from '../types/domain'
 import { centreOffset, type Padding } from '../lib/map-padding'
+import { TOMTOM_TILES_STORAGE_KEY, tomTomTilesPaused, tomTomTileStatus, tomTomTilesRefused } from '../lib/map-tiles'
 
 setWorkerUrl(mapLibreWorkerUrl)
 
@@ -147,6 +148,8 @@ export function MapPanel({
   const [mode, setMode] = useState<MapMode>(() => readMapMode())
   const [traffic, setTraffic] = useState(() => readTraffic())
   const [labels, setLabels] = useState(() => readLabels())
+  const [freeBase, setFreeBase] = useState(() => tomTomTilesPaused(readStored(TOMTOM_TILES_STORAGE_KEY)))
+  const initialFreeBaseRef = useRef(freeBase)
   // «Лёгкий режим»: fewer pixels to draw. On by the dispatcher's choice, or by itself once panning and zooming prove slow.
   const [liteChoice, setLiteChoice] = useState<LiteChoice>(() => readLiteChoice(readStored(LITE_STORAGE_KEY)))
   const [autoLite, setAutoLite] = useState(false)
@@ -194,7 +197,7 @@ export function MapPanel({
 
     mapRef.current = new Map({
       container: containerRef.current,
-      style: styleFor(initialModeRef.current, initialTrafficRef.current, initialThemeRef.current),
+      style: styleFor(initialModeRef.current, initialTrafficRef.current, initialThemeRef.current, initialFreeBaseRef.current),
       center: readCamera()?.center ?? [10.4515, 51.1657],
       zoom: readCamera()?.zoom ?? 5.2,
       // TomTom traffic tiles expire within about a minute; reloading and re-reading every visible tile each time made the
@@ -218,6 +221,20 @@ export function MapPanel({
     })
     mapRef.current.on('mouseenter', 'preview-alt-hit', () => { if (mapRef.current) mapRef.current.getCanvas().style.cursor = 'pointer' })
     mapRef.current.on('mouseleave', 'preview-alt-hit', () => { if (mapRef.current) mapRef.current.getCanvas().style.cursor = '' })
+    // Raster tiles load as images, so the error carries no HTTP status: the first failed TomTom tile is asked once more
+    // with fetch to tell a refusal (no credits) from a passing network hiccup.
+    let probed = false
+    mapRef.current.on('error', (event) => {
+      const failed = event as unknown as { sourceId?: string; source?: { tiles?: string[] } }
+      const template = failed.source?.tiles?.[0]
+      if (probed || !tomTomMapKey() || !template || !tomTomTilesRefused(failed.sourceId, 403)) return
+      probed = true
+      void tomTomTileStatus(template).then((status) => {
+        if (!tomTomTilesRefused(failed.sourceId, status)) { probed = false; return }
+        try { window.localStorage.setItem(TOMTOM_TILES_STORAGE_KEY, String(Date.now())) } catch { /* the pause then lasts this page only */ }
+        setFreeBase(true)
+      })
+    })
     mapRef.current.on('style.load', () => {
       styleReadyRef.current = true
       setStyleVersion((value) => value + 1)
@@ -281,9 +298,9 @@ export function MapPanel({
     styleReadyRef.current = false
     map.once('style.load', restore)
     // A full reload, not a diff: a diff silently drops our runtime route layers.
-    map.setStyle(styleFor(mode, traffic, theme), { diff: false })
+    map.setStyle(styleFor(mode, traffic, theme, freeBase), { diff: false })
     return () => { map.off('style.load', restore) }
-  }, [mode, theme, traffic])
+  }, [freeBase, mode, theme, traffic])
 
   useEffect(() => {
     try { window.localStorage.setItem('ops-dashboard-map-labels', labels ? '1' : '0') } catch { /* convenience only */ }
@@ -682,7 +699,7 @@ export function MapPanel({
         <button type="button" className="map-layer-button map-layer-icon" aria-pressed={labels} onClick={() => setLabels((value) => !value)} aria-label="Номера машин на карте" title="Номера машин на карте"><Layers className="h-4 w-4" aria-hidden="true" /></button>
         {sourceNote ? <button type="button" className="map-layer-button map-layer-icon" aria-pressed={lite} aria-expanded={Boolean(diagnostics)} aria-controls="map-diagnostics" onClick={toggleDiagnostics} aria-label="Скорость карты" title={lite ? 'Скорость карты: лёгкий режим включён' : 'Скорость карты'}><Gauge className="h-4 w-4" aria-hidden="true" /></button> : null}
       </div>
-      {sourceNote ? <div className="map-provider-note">{tomTomMapKey() ? (traffic ? 'TomTom · пробки онлайн' : 'TomTom · без пробок') : 'OSM · без live-пробок'}{lite ? ' · лёгкий режим' : ''}</div> : null}
+      {sourceNote ? <div className="map-provider-note">{tomTomMapKey() ? `${freeBase ? 'Карта OSM · ' : ''}${traffic ? 'TomTom · пробки онлайн' : 'TomTom · без пробок'}` : 'OSM · без live-пробок'}{lite ? ' · лёгкий режим' : ''}</div> : null}
       {menu ? <MapContextMenu place={menu} bounds={{ width: containerRef.current?.clientWidth ?? 0, height: containerRef.current?.clientHeight ?? 0 }}
         truck={position?.coordinate ?? null} nextStop={nextStopCoordinate} onClose={closeMenu} /> : null}
       {sourceNote && diagnostics ? <MapDiagnosticsCard info={diagnostics} lite={lite} auto={liteChoice === 'auto' && autoLite} onLite={chooseLite} onClose={() => setDiagnostics(null)} /> : null}
@@ -827,28 +844,36 @@ function TrafficLegend({ segments, checkedAt }: { segments?: TrafficSegment[] | 
 // OSM has no night tiles: invert the brightness and turn the hues back, so water stays blue and forests green.
 const OSM_NIGHT_PAINT = { 'raster-brightness-min': 0.94, 'raster-brightness-max': 0.06, 'raster-hue-rotate': 180, 'raster-saturation': -0.55, 'raster-contrast': 0.12 } as const
 
-function styleFor(mode: MapMode, traffic: boolean, theme: Theme): StyleSpecification {
+function freeBaseStyle(mode: MapMode, night: boolean): StyleSpecification {
+  if (mode === 'satellite') return { ...fallbackSatelliteStyle,
+    sources: { ...fallbackSatelliteStyle.sources, labels: { type: 'raster', tiles: [fallbackSatelliteLabels], tileSize: 256 } },
+    layers: [...fallbackSatelliteStyle.layers, { id: 'labels', type: 'raster', source: 'labels', paint: { 'raster-fade-duration': 0 } }] }
+  return night ? { ...osmStyle, layers: [{ id: 'osm', type: 'raster', source: 'osm', paint: { ...OSM_NIGHT_PAINT, 'raster-fade-duration': 0 } }] } : osmStyle
+}
+
+function styleFor(mode: MapMode, traffic: boolean, theme: Theme, freeBase: boolean): StyleSpecification {
   const key = tomTomMapKey()
   const night = theme === 'dark' && mode !== 'satellite'
-  if (!key) {
-    if (mode === 'satellite') return { ...fallbackSatelliteStyle,
-      sources: { ...fallbackSatelliteStyle.sources, labels: { type: 'raster', tiles: [fallbackSatelliteLabels], tileSize: 256 } },
-      layers: [...fallbackSatelliteStyle.layers, { id: 'labels', type: 'raster', source: 'labels', paint: { 'raster-fade-duration': 0 } }] }
-    return night ? { ...osmStyle, layers: [{ id: 'osm', type: 'raster', source: 'osm', paint: { ...OSM_NIGHT_PAINT, 'raster-fade-duration': 0 } }] } : osmStyle
-  }
-  const baseTile = mode === 'satellite'
-    ? `https://api.tomtom.com/map/1/tile/sat/main/{z}/{x}/{y}.jpg?key=${key}`
-    : `https://api.tomtom.com/map/1/tile/basic/${night ? 'night' : 'main'}/{z}/{x}/{y}.png?key=${key}`
-  const sources: StyleSpecification['sources'] = {
-    base: { type: 'raster', tiles: [baseTile], tileSize: 256, attribution: '© TomTom, © OpenStreetMap contributors' }
-  }
-  // Tiles appear at once: fading each new tile in kept the map redrawing through a whole zoom.
-  const layers: StyleSpecification['layers'] = [{ id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } }]
-  if (mode === 'satellite') {
-    // Only the names over the imagery: the «hybrid» overlay also drew every road in bright white, which drowned the photo
-    // and the route (owner, 16.11.2026).
-    sources.labels = { type: 'raster', tiles: [`https://api.tomtom.com/map/1/tile/labels/main/{z}/{x}/{y}.png?key=${key}`], tileSize: 256 }
-    layers.push({ id: 'labels', type: 'raster', source: 'labels', paint: { 'raster-fade-duration': 0 } })
+  if (!key) return freeBaseStyle(mode, night)
+  let sources: StyleSpecification['sources']
+  let layers: StyleSpecification['layers']
+  if (freeBase) {
+    const free = freeBaseStyle(mode, night)
+    sources = { ...free.sources }
+    layers = [...free.layers]
+  } else {
+    const baseTile = mode === 'satellite'
+      ? `https://api.tomtom.com/map/1/tile/sat/main/{z}/{x}/{y}.jpg?key=${key}`
+      : `https://api.tomtom.com/map/1/tile/basic/${night ? 'night' : 'main'}/{z}/{x}/{y}.png?key=${key}`
+    sources = { base: { type: 'raster', tiles: [baseTile], tileSize: 256, attribution: '© TomTom, © OpenStreetMap contributors' } }
+    // Tiles appear at once: fading each new tile in kept the map redrawing through a whole zoom.
+    layers = [{ id: 'base', type: 'raster', source: 'base', paint: { 'raster-fade-duration': 0 } }]
+    if (mode === 'satellite') {
+      // Only the names over the imagery: the «hybrid» overlay also drew every road in bright white, which drowned the photo
+      // and the route (owner, 16.11.2026).
+      sources.labels = { type: 'raster', tiles: [`https://api.tomtom.com/map/1/tile/labels/main/{z}/{x}/{y}.png?key=${key}`], tileSize: 256 }
+      layers.push({ id: 'labels', type: 'raster', source: 'labels', paint: { 'raster-fade-duration': 0 } })
+    }
   }
   if (traffic) {
     // Vector flow tiles: only the slow stretches are drawn, along the road and thick enough to see at country zoom (as in Webfleet).
