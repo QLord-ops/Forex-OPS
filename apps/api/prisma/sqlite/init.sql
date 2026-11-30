@@ -637,3 +637,20 @@ CREATE TABLE "VehicleStop" (
 CREATE UNIQUE INDEX "VehicleStop_vehicleId_startAt_key" ON "VehicleStop"("vehicleId", "startAt");
 CREATE INDEX "VehicleStop_vehicleId_endAt_idx" ON "VehicleStop"("vehicleId", "endAt");
 CREATE INDEX "VehicleStop_endAt_idx" ON "VehicleStop"("endAt");
+
+CREATE TABLE "TourDistance" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "tourId" TEXT NOT NULL,
+    "vehicleId" TEXT NOT NULL,
+    "startAt" DATETIME NOT NULL,
+    "endAt" DATETIME,
+    "startOdometerKm" REAL,
+    "endOdometerKm" REAL,
+    "km" REAL,
+    "final" BOOLEAN NOT NULL DEFAULT false,
+    "pointsJson" TEXT NOT NULL DEFAULT '[]',
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "TourDistance_tourId_fkey" FOREIGN KEY ("tourId") REFERENCES "Tour" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX "TourDistance_tourId_key" ON "TourDistance"("tourId");
+CREATE INDEX "TourDistance_vehicleId_startAt_idx" ON "TourDistance"("vehicleId", "startAt");
