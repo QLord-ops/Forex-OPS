@@ -1,16 +1,59 @@
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
+import { TrailersTab } from '../components/analytics/TrailersTab'
+import '../components/analytics/analytics.css'
 import { DataTable } from '../components/DataTable'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { usePolling } from '../hooks/usePolling'
+import { defaultPeriod, type AnalyticsPeriod } from '../lib/analytics'
 import { api } from '../lib/api'
 import { getDwellMinutes, matchesFleetFilter, terminToday, vehicleStatus } from '../lib/fleet-status'
 import { formatDurationMinutes, formatTime, shortAddress } from '../lib/format'
 import { terminOf } from '../lib/tours'
 import { HistoryPage } from './HistoryPage'
 
-/** Today's fleet in figures, then the delays and the event history. Everything comes from the dashboard data. */
+const TABS = [
+  { id: 'summary', label: 'Сводка' },
+  { id: 'trailers', label: 'Трейлеры' }
+] as const
+type TabId = (typeof TABS)[number]['id']
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** Today's fleet, and the boss's reports over a period (owner, 30.11.2026). The tab and the period live in the address. */
 export function AnalyticsPage() {
+  const [params, setParams] = useSearchParams()
+  const tab: TabId = TABS.find((item) => item.id === params.get('tab'))?.id ?? 'summary'
+  const fallback = defaultPeriod()
+  const from = params.get('from') ?? ''
+  const to = params.get('to') ?? ''
+  const period: AnalyticsPeriod = DAY.test(from) && DAY.test(to) && from <= to ? { from, to } : fallback
+  const update = (next: Record<string, string>) => setParams((current) => {
+    const merged = new URLSearchParams(current)
+    for (const [key, value] of Object.entries(next)) merged.set(key, value)
+    return merged
+  }, { replace: true })
+  return (
+    <div className="space-y-4">
+      <div className="page-header">
+        <div className="min-w-0">
+          <h2 className="page-title">Аналитика</h2>
+          <p className="page-subtitle">{tab === 'summary' ? 'Парк сейчас, опоздания и история событий' : 'Отчёты за период, дни по Берлину'}</p>
+        </div>
+      </div>
+      <div className="analytics-tabs" role="tablist" aria-label="Разделы аналитики">
+        {TABS.map((item) => <button key={item.id} type="button" role="tab" id={`analytics-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="analytics-panel"
+          className={tab === item.id ? 'analytics-tab analytics-tab-active' : 'analytics-tab'} onClick={() => update({ tab: item.id })}>{item.label}</button>)}
+      </div>
+      <div id="analytics-panel" role="tabpanel" aria-labelledby={`analytics-tab-${tab}`}>
+        {tab === 'summary' ? <FleetSummary /> : null}
+        {tab === 'trailers' ? <TrailersTab period={period} onPeriod={(next) => update({ from: next.from, to: next.to })} /> : null}
+      </div>
+    </div>
+  )
+}
+
+/** Today's fleet in figures, then the delays and the event history. Everything comes from the dashboard data. */
+function FleetSummary() {
   const { data, error, loading, refetch } = usePolling(api.dashboard, 60_000)
   if (loading && !data) return <LoadingState label="Аналитика загружается" />
   if (error && !data) return <ErrorState error={error} onRetry={refetch} />
@@ -26,11 +69,8 @@ export function AnalyticsPage() {
   ]
   return (
     <div className="space-y-6">
-      <div className="page-header">
-        <div className="min-w-0">
-          <h2 className="page-title">Аналитика</h2>
-          <p className="page-subtitle">Парк сейчас, опоздания и история событий · обновлено {formatTime(data?.generatedAt ?? new Date().toISOString())}</p>
-        </div>
+      <div className="analytics-head">
+        <p className="analytics-hint">Обновлено {formatTime(data?.generatedAt ?? new Date().toISOString())}</p>
         <Link className="secondary-button" to="/alerts">Предупреждения по срокам</Link>
       </div>
       <dl className="stat-row">
