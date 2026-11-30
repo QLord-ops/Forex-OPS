@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 
+import { DistanceTab } from '../components/analytics/DistanceTab'
 import { TrailersTab } from '../components/analytics/TrailersTab'
 import '../components/analytics/analytics.css'
 import { DataTable } from '../components/DataTable'
@@ -14,6 +15,7 @@ import { HistoryPage } from './HistoryPage'
 
 const TABS = [
   { id: 'summary', label: 'Сводка' },
+  { id: 'distance', label: 'Пробег' },
   { id: 'trailers', label: 'Трейлеры' }
 ] as const
 type TabId = (typeof TABS)[number]['id']
@@ -46,6 +48,7 @@ export function AnalyticsPage() {
       </div>
       <div id="analytics-panel" role="tabpanel" aria-labelledby={`analytics-tab-${tab}`}>
         {tab === 'summary' ? <FleetSummary /> : null}
+        {tab === 'distance' ? <DistanceTab period={period} onPeriod={(next) => update({ from: next.from, to: next.to })} /> : null}
         {tab === 'trailers' ? <TrailersTab period={period} onPeriod={(next) => update({ from: next.from, to: next.to })} /> : null}
       </div>
     </div>

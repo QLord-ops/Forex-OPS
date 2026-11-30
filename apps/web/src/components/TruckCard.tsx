@@ -209,8 +209,9 @@ function VehicleTab({ data, onDriver }: { data: VehicleCardData; onDriver: () =>
     </Section>
     {current ? <Section title="Состояние">
       <div className="truck-card-grid">
-        <Cell label="Зажигание" value={`${current.ignitionOn === null ? '–' : current.ignitionOn ? 'вкл.' : 'выкл.'}${current.ignitionChangedAt ? ` с ${berlinClock(current.ignitionChangedAt)}` : ''}`} />
         <Cell label="Пробег" value={formatWholeKm(current.odometerKm)} />
+        <Cell label="Сегодня проехала" value={data.distanceToday ? `${data.distanceToday.source === 'TRIPS' ? '≈ ' : ''}${formatWholeKm(data.distanceToday.km)}` : '–'} />
+        <Cell label="Зажигание" value={`${current.ignitionOn === null ? '–' : current.ignitionOn ? 'вкл.' : 'выкл.'}${current.ignitionChangedAt ? ` с ${berlinClock(current.ignitionChangedAt)}` : ''}`} />
         <Cell label="Топливо" value={formatFuel(current.fuelPercent, current.fuelLiters)} warn={(current.fuelPercent ?? 100) < 15} />
         <Cell label="Моточасы" value={current.engineHours !== null ? formatDurationMs(current.engineHours * 3_600_000) : '–'} />
       </div>

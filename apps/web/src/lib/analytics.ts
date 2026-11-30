@@ -14,6 +14,15 @@ export interface TrailerReport extends AnalyticsPeriod {
   other: { total: number; withoutTrailer: number; otherTrailer: number }
 }
 
+export type DistanceCell = { km: number; source: 'ODOMETER' | 'TRIPS' } | null
+export interface DistanceRow {
+  vehicleId: string; vehicleNumber: string; licensePlate: string | null
+  days: Record<string, DistanceCell>; totalKm: number; drivingDays: number; averageKm: number | null
+}
+export interface DistanceReport extends AnalyticsPeriod {
+  days: string[]; vehicles: DistanceRow[]; totals: { km: number; byDay: Record<string, number> }; todayAsOf: string | null
+}
+
 const API = '/api'
 const query = (period: AnalyticsPeriod) => new URLSearchParams({ from: period.from, to: period.to }).toString()
 
@@ -27,11 +36,12 @@ async function call<T>(path: string): Promise<T> {
 }
 
 export const analyticsApi = {
+  distance: (period: AnalyticsPeriod) => call<DistanceReport>(`/analytics/distance?${query(period)}`),
   trailers: (period: AnalyticsPeriod) => call<TrailerReport>(`/analytics/trailers?${query(period)}`)
 }
 
 /** Saves a report of the period as Excel, e.g. "Трейлеры 2026-11-24 – 2026-11-30.xlsx". */
-export async function downloadAnalyticsExcel(report: 'trailers', period: AnalyticsPeriod, fileName: string) {
+export async function downloadAnalyticsExcel(report: 'trailers' | 'distance', period: AnalyticsPeriod, fileName: string) {
   const response = await fetch(`${API}/analytics/${report}.xlsx?${query(period)}`, { credentials: 'same-origin', headers: authHeaders() })
   if (!response.ok) {
     if (response.status === 401) notifySessionExpired()
