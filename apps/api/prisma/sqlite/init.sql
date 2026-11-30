@@ -624,6 +624,7 @@ CREATE TABLE "VehicleStop" (
     "tachoRestSec" INTEGER NOT NULL DEFAULT 0,
     "tachoWorkSec" INTEGER NOT NULL DEFAULT 0,
     "tachoWaitSec" INTEGER NOT NULL DEFAULT 0,
+    "tachoDriveSec" INTEGER NOT NULL DEFAULT 0,
     "tachoSampledAt" DATETIME,
     "reason" TEXT,
     "reasonNote" TEXT,
