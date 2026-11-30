@@ -28,7 +28,7 @@ it('keeps one standstill per truck and start, with zero tachograph time and no r
   const truck = await db.vehicle.create({ data: { vehicleNumber: '204' } });
   const stand = { vehicleId: truck.id, startAt: new Date('2026-11-30T10:00:00Z'), endAt: new Date('2026-11-30T10:40:00Z'), seconds: 2400, latitude: 51.5, longitude: 9.9, kind: 'UNKNOWN' };
   const stop = await db.vehicleStop.create({ data: stand });
-  expect(stop).toMatchObject({ open: true, tachoBreakSec: 0, tachoRestSec: 0, tachoWorkSec: 0, tachoWaitSec: 0, reason: null, reasonByDispatcherId: null, place: null });
+  expect(stop).toMatchObject({ open: true, tachoBreakSec: 0, tachoRestSec: 0, tachoWorkSec: 0, tachoWaitSec: 0, tachoDriveSec: 0, reason: null, reasonByDispatcherId: null, place: null });
   await expect(db.vehicleStop.create({ data: stand })).rejects.toThrow();
   await db.vehicle.delete({ where: { id: truck.id } });
   expect(await db.vehicleStop.count()).toBe(0);

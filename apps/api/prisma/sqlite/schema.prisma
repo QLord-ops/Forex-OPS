@@ -831,6 +831,8 @@ model VehicleStop {
   tachoRestSec Int @default(0)
   tachoWorkSec Int @default(0)
   tachoWaitSec Int @default(0)
+  /// The tachograph said driving while the truck stood: a queue or a jam.
+  tachoDriveSec Int @default(0)
   /// The last pass that counted tachograph time, so a pass never counts the same minutes twice.
   tachoSampledAt DateTime?
   reason String?
