@@ -1,5 +1,5 @@
--- Analytics for the boss (owner, 30.11.2026): kilometres per truck and day, and the standstills of a truck with their reason.
--- Additive only: two new tables, no existing row or column changes.
+-- Analytics for the boss (owner, 30.11.2026): kilometres per truck and day and per tour, and the standstills of a truck with their reason.
+-- Additive only: three new tables, no existing row or column changes.
 CREATE TABLE "VehicleDayDistance" (
     "id" TEXT NOT NULL,
     "vehicleId" TEXT NOT NULL,
@@ -50,3 +50,23 @@ CREATE UNIQUE INDEX "VehicleStop_vehicleId_startAt_key" ON "VehicleStop"("vehicl
 CREATE INDEX "VehicleStop_vehicleId_endAt_idx" ON "VehicleStop"("vehicleId", "endAt");
 CREATE INDEX "VehicleStop_endAt_idx" ON "VehicleStop"("endAt");
 ALTER TABLE "VehicleStop" ADD CONSTRAINT "VehicleStop_vehicleId_fkey" FOREIGN KEY ("vehicleId") REFERENCES "Vehicle"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE TABLE "TourDistance" (
+    "id" TEXT NOT NULL,
+    "tourId" TEXT NOT NULL,
+    "vehicleId" TEXT NOT NULL,
+    "startAt" TIMESTAMP(3) NOT NULL,
+    "endAt" TIMESTAMP(3),
+    "startOdometerKm" DOUBLE PRECISION,
+    "endOdometerKm" DOUBLE PRECISION,
+    "km" DOUBLE PRECISION,
+    "final" BOOLEAN NOT NULL DEFAULT false,
+    "pointsJson" TEXT NOT NULL DEFAULT '[]',
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "TourDistance_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "TourDistance_tourId_key" ON "TourDistance"("tourId");
+CREATE INDEX "TourDistance_vehicleId_startAt_idx" ON "TourDistance"("vehicleId", "startAt");
+ALTER TABLE "TourDistance" ADD CONSTRAINT "TourDistance_tourId_fkey" FOREIGN KEY ("tourId") REFERENCES "Tour"("id") ON DELETE CASCADE ON UPDATE CASCADE;

@@ -33,3 +33,14 @@ it('keeps one standstill per truck and start, with zero tachograph time and no r
   await db.vehicle.delete({ where: { id: truck.id } });
   expect(await db.vehicleStop.count()).toBe(0);
 });
+
+it('keeps one kilometre record per tour, deleted with the tour', async () => {
+  const truck = await db.vehicle.create({ data: { vehicleNumber: '311' } });
+  const tour = await db.tour.create({ data: { vehicleId: truck.id, orderNumber: 'A-1', status: 'ACTIVE' } });
+  const row = await db.tourDistance.create({ data: { tourId: tour.id, vehicleId: truck.id, startAt: new Date('2026-11-30T05:00:00Z'), km: 196 } });
+  expect(row).toMatchObject({ final: false, pointsJson: '[]', endAt: null });
+  await expect(db.tourDistance.create({ data: { tourId: tour.id, vehicleId: truck.id, startAt: new Date('2026-11-30T05:00:00Z') } })).rejects.toThrow();
+  expect(await db.tour.findUnique({ where: { id: tour.id }, include: { distance: true } })).toMatchObject({ distance: { km: 196 } });
+  await db.tour.delete({ where: { id: tour.id } });
+  expect(await db.tourDistance.count()).toBe(0);
+});
