@@ -7,10 +7,13 @@ export interface TrailerUse {
   trailer: string; tours: number; days: number; firstAt: string; lastAt: string
   vehicles: Array<{ vehicleId: string; vehicleNumber: string; tours: number }>
   orders: string[]; currentVehicle: { id: string; vehicleNumber: string } | null
+  /** Berlin days of the period it was on a tour; absent from older servers. */
+  usedDays?: string[]
+  km?: number | null
 }
 export interface TrailerReport extends AnalyticsPeriod {
   trailers: TrailerUse[]
-  idle: Array<{ trailer: string; lastAt: string; lastVehicleNumber: string }>
+  idle: Array<{ trailer: string; lastAt: string; lastVehicleNumber: string; idleDays?: number }>
   other: { total: number; withoutTrailer: number; otherTrailer: number }
 }
 
@@ -46,6 +49,34 @@ export interface StopRecord {
 export interface StopSummary { vehicleId: string; vehicleNumber: string; seconds: Record<StopKind, number>; totalSeconds: number; count: number }
 export interface StopReport extends AnalyticsPeriod { stops: StopRecord[]; truncated: boolean; vehicles: StopSummary[]; totals: Record<StopKind, number> }
 
+export type SearchType = 'vehicle' | 'tour' | 'trailer'
+export interface SearchResult { type: SearchType; id: string; label: string; detail: string; vehicleNumber: string | null }
+export interface TourLine {
+  id: string; orderNumber: string; status: string; vehicleId: string; vehicleNumber: string; route: string; trailer: string | null
+  startAt: string; endAt: string | null; km: number | null; kmFinal: boolean; lateMinutes: number | null
+}
+export interface VehicleAnalytics extends AnalyticsPeriod {
+  vehicle: { id: string; vehicleNumber: string; licensePlate: string | null; dispatcher: string | null; currentTrailer: string | null }
+  km: { days: Array<{ day: string; km: number | null; source: 'ODOMETER' | 'TRIPS' | null }>; totalKm: number; drivingDays: number; averageKm: number | null }
+  tours: TourLine[]; trailers: string[]
+  stops: { seconds: Record<StopKind, number>; count: number; list: Array<{ id: string; startAt: string; endAt: string; seconds: number; open: boolean; kind: StopKind; place: string | null; reason: StopReason | null }> }
+}
+export interface TourPoint {
+  id: string; type: string; place: string; appointment: string | null; arrivedAt: string | null; completedAt: string | null
+  lateMinutes: number | null; state: 'DONE' | 'CURRENT' | 'PLANNED'
+  leg: { km: number | null; plannedKm: number | null; stops: Array<{ kind: StopKind; seconds: number; place: string | null; reason: StopReason | null }> } | null
+}
+export interface TourAnalytics {
+  id: string; orderNumber: string; status: string; customer: string | null; vehicle: { id: string; vehicleNumber: string }; trailer: string | null
+  startAt: string | null; endAt: string | null; km: number | null; kmFinal: boolean
+  durationSeconds: number; standingSeconds: number; drivingSeconds: number; unexplainedSeconds: number; lateMinutes: number | null
+  points: TourPoint[]
+}
+export interface TrailerAnalytics extends AnalyticsPeriod {
+  trailer: string; usedDays: string[]; currentVehicle: { id: string; vehicleNumber: string } | null
+  vehicles: Array<{ id: string; vehicleNumber: string; tours: number }>; totalKm: number; tours: TourLine[]
+}
+
 const API = '/api'
 const query = (period: AnalyticsPeriod) => new URLSearchParams({ from: period.from, to: period.to }).toString()
 
@@ -61,6 +92,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const analyticsApi = {
   distance: (period: AnalyticsPeriod) => call<DistanceReport>(`/analytics/distance?${query(period)}`),
   trailers: (period: AnalyticsPeriod) => call<TrailerReport>(`/analytics/trailers?${query(period)}`),
+  search: (text: string) => call<{ results: SearchResult[] }>(`/analytics/search?${new URLSearchParams({ q: text.slice(0, 60) }).toString()}`),
+  vehicle: (id: string, period: AnalyticsPeriod) => call<VehicleAnalytics>(`/analytics/vehicles/${encodeURIComponent(id)}?${query(period)}`),
+  tour: (id: string) => call<TourAnalytics>(`/analytics/tours/${encodeURIComponent(id)}`),
+  trailer: (plate: string, period: AnalyticsPeriod) => call<TrailerAnalytics>(`/analytics/trailer?${query(period)}&plate=${encodeURIComponent(plate)}`),
   stops: (period: AnalyticsPeriod, vehicleId?: string) => call<StopReport>(`/analytics/stops?${query(period)}${vehicleId ? `&vehicleId=${encodeURIComponent(vehicleId)}` : ''}`),
   setStopReason: (id: string, input: { reason: StopReason | null; note?: string | null }) =>
     call<{ id: string; reason: StopReason | null; reasonNote: string | null; reasonAt: string | null }>(`/analytics/stops/${encodeURIComponent(id)}/reason`, { method: 'PATCH', body: JSON.stringify(input) })
@@ -100,3 +135,28 @@ export function defaultPeriod(now = new Date()): AnalyticsPeriod {
 
 const BERLIN_DATE = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' })
 export const formatBerlinDate = (iso: string) => BERLIN_DATE.format(new Date(iso))
+
+/** Letters and digits only, Ö as O: "GÖ-FX 503", "goe fx503" and "gofx503" are the same key (as on the server). */
+export function searchKey(value: string | null | undefined): string {
+  return String(value ?? '').toLocaleLowerCase('de-DE').replace(/ö/g, 'o').replace(/oe/g, 'o').replace(/[^a-z0-9]/g, '')
+}
+
+/** Hours and minutes in Russian: "1 ч 35 мин", "45 мин". */
+export function durationText(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds / 60))
+  const days = Math.floor(total / 1440)
+  const hours = Math.floor((total % 1440) / 60)
+  const minutes = total % 60
+  const parts: string[] = []
+  if (days) parts.push(`${days} д`)
+  if (hours) parts.push(`${hours} ч`)
+  if (minutes || !parts.length) parts.push(`${minutes} мин`)
+  return parts.join(' ')
+}
+
+export const kmText = (km: number | null | undefined) => km === null || km === undefined ? '–' : `${Math.round(km).toLocaleString('ru-RU')} км`
+
+const BERLIN_DAY_TIME = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const BERLIN_TIME = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
+export const berlinDayTime = (iso: string) => BERLIN_DAY_TIME.format(new Date(iso)).replace(',', '')
+export const berlinTime = (iso: string) => BERLIN_TIME.format(new Date(iso))

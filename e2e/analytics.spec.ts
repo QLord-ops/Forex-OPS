@@ -1,62 +1,68 @@
-import { expect, test, type Route } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 }
 
-const trailers = {
-  from: '2026-11-24', to: '2026-11-30',
-  trailers: [
-    { trailer: 'GÖ-FX 12', tours: 3, days: 4, firstAt: '2026-11-24T06:00:00.000Z', lastAt: '2026-11-27T12:00:00.000Z',
-      vehicles: [{ vehicleId: 'v1', vehicleNumber: '187', tours: 2 }, { vehicleId: 'v2', vehicleNumber: '204', tours: 1 }], orders: ['A-1', 'A-2', 'B-1'],
-      currentVehicle: { id: 'v1', vehicleNumber: '187' } }
-  ],
-  idle: [{ trailer: 'GÖ-FX 7', lastAt: '2026-10-01T12:00:00.000Z', lastVehicleNumber: '187' }],
-  other: { total: 2, withoutTrailer: 1, otherTrailer: 1 }
-}
-
-test('аналитика: вкладка «Трейлеры» показывает GÖ-FX за период и скачивает Excel', async ({ page }) => {
-  const asked: string[] = []
+/** Signed in as a dispatcher; every other answer comes from `answer` (path → body), the rest is empty. */
+async function mock(page: Page, answer: (path: string, url: URL, route: Route) => unknown) {
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     const path = url.pathname.replace(/^\/api/, '')
     if (path === '/auth/session') return json(route, { authenticated: true, role: 'dispatcher', csrfToken: 'e2e' })
     if (path === '/notifications') return json(route, { notifications: [] })
-    if (path === '/analytics/trailers') { asked.push(url.search); return json(route, trailers) }
-    if (path === '/analytics/trailers.xlsx') return route.fulfill({ status: 200, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: Buffer.from('PK e2e') })
-    return json(route, [])
+    const body = answer(path, url, route)
+    if (body === 'handled') return
+    return json(route, body ?? [])
+  })
+}
+
+const trailers = {
+  from: '2026-11-24', to: '2026-11-30',
+  trailers: [
+    { trailer: 'GÖ-FX 12', tours: 3, days: 4, firstAt: '2026-11-24T06:00:00.000Z', lastAt: '2026-11-27T12:00:00.000Z', km: 1204,
+      usedDays: ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27'],
+      vehicles: [{ vehicleId: 'v1', vehicleNumber: '187', tours: 2 }, { vehicleId: 'v2', vehicleNumber: '204', tours: 1 }], orders: ['A-1', 'A-2', 'B-1'],
+      currentVehicle: { id: 'v1', vehicleNumber: '187' } }
+  ],
+  idle: [{ trailer: 'GÖ-FX 7', lastAt: '2026-10-01T12:00:00.000Z', lastVehicleNumber: '187', idleDays: 60 }],
+  other: { total: 2, withoutTrailer: 1, otherTrailer: 1 }
+}
+
+test('аналитика: «Трейлеры» — календарь загрузки GÖ-FX, км по турам и Excel', async ({ page }) => {
+  const asked: string[] = []
+  await mock(page, (path, url, route) => {
+    if (path === '/analytics/trailers') { asked.push(url.search); return trailers }
+    if (path === '/analytics/trailers.xlsx') { void route.fulfill({ status: 200, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: Buffer.from('PK e2e') }); return 'handled' }
+    return undefined
   })
   await page.goto('/analytics?tab=trailers&from=2026-11-24&to=2026-11-30')
   await expect(page.getByRole('tab', { name: 'Трейлеры' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('heading', { name: 'Трейлеры GÖ-FX' })).toBeVisible()
   const row = page.getByRole('row', { name: /GÖ-FX 12/ })
-  await expect(row).toContainText('LKW 187')
-  await expect(row).toContainText('2 тура')
+  await expect(row).toContainText('LKW 187 · 2 тура')
+  await expect(row).toContainText('1 204 км')
+  await expect(row.getByRole('img', { name: 'GÖ-FX 12: в туре 4 из 7 дней' })).toBeVisible()
   expect(asked[0]).toContain('from=2026-11-24')
-  await page.getByText('Не ездили за период: 1').click()
-  await expect(page.getByRole('row', { name: /GÖ-FX 7/ })).toBeVisible()
+  await expect(page.getByText('последний тур 01.10.2026 с LKW 187')).toBeVisible()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Скачать Excel' }).click()
+  await page.getByRole('button', { name: 'Excel' }).click()
   expect((await download).suggestedFilename()).toBe('Трейлеры 2026-11-24 – 2026-11-30.xlsx')
 })
 
 const distance = {
   from: '2026-11-29', to: '2026-11-30', days: ['2026-11-29', '2026-11-30'],
   vehicles: [
-    { vehicleId: 'v1', vehicleNumber: '187', licensePlate: 'NOM-FX 187', days: { '2026-11-29': { km: 412.4, source: 'ODOMETER' }, '2026-11-30': { km: 140.4, source: 'TRIPS' } }, totalKm: 552.8, drivingDays: 2, averageKm: 276 },
+    { vehicleId: 'v1', vehicleNumber: '187', licensePlate: 'GÖ-FX 187', days: { '2026-11-29': { km: 412.4, source: 'ODOMETER' }, '2026-11-30': { km: 140.4, source: 'TRIPS' } }, totalKm: 552.8, drivingDays: 2, averageKm: 276 },
     { vehicleId: 'v2', vehicleNumber: '204', licensePlate: null, days: { '2026-11-29': null, '2026-11-30': { km: 0, source: 'ODOMETER' } }, totalKm: 0, drivingDays: 0, averageKm: null }
   ],
   totals: { km: 552.8, byDay: { '2026-11-29': 412.4, '2026-11-30': 140.4 } }, todayAsOf: '2026-11-30T14:10:00.000Z'
 }
 
-test('аналитика: вкладка «Пробег» показывает км по дням, «≈» по поездкам и итог парка', async ({ page }) => {
-  await page.route('**/api/**', async (route) => {
-    const url = new URL(route.request().url())
-    const path = url.pathname.replace(/^\/api/, '')
-    if (path === '/auth/session') return json(route, { authenticated: true, role: 'dispatcher', csrfToken: 'e2e' })
-    if (path === '/notifications') return json(route, { notifications: [] })
-    if (path === '/analytics/distance') return json(route, distance)
-    return json(route, [])
+test('аналитика: «Пробег» — км по дням, «≈» по поездкам, и поиск оставляет только найденную машину', async ({ page }) => {
+  await mock(page, (path, url) => {
+    if (path === '/analytics/distance') return distance
+    if (path === '/analytics/search') return { results: url.searchParams.get('q') === '204' ? [{ type: 'vehicle', id: 'v2', label: 'LKW 204', detail: 'свободна', vehicleNumber: '204' }] : [] }
+    return undefined
   })
   await page.goto('/analytics?tab=distance&from=2026-11-29&to=2026-11-30')
   await expect(page.getByRole('tab', { name: 'Пробег' })).toHaveAttribute('aria-selected', 'true')
@@ -66,6 +72,11 @@ test('аналитика: вкладка «Пробег» показывает �
   await expect(row).toContainText('553')
   await expect(page.getByRole('row', { name: /LKW 204/ })).toContainText('–')
   await expect(page.getByRole('row', { name: /Весь парк/ })).toContainText('553')
+
+  await page.getByLabel('Поиск по машине, Auftrag или трейлеру').fill('204')
+  await expect(page.getByRole('link', { name: /LKW 204\s*машина · вся статистика/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /LKW 187/ })).toHaveCount(0)
+  await expect(page).toHaveURL(/q=204/)
 })
 
 const zero = { UNKNOWN: 0, TRAFFIC: 0, BREAK_LONG: 0, WAITING: 0, WORK: 0, BREAK: 0, DAILY_REST: 0, AT_STOP: 0 }
@@ -81,23 +92,56 @@ const stops = {
   totals: { ...zero, UNKNOWN: 5700, BREAK: 2700 }
 }
 
-test('аналитика: «Стоянки» прячет паузы 45 мин и сохраняет причину диспетчера', async ({ page }) => {
+test('аналитика: «Стоянки» прячет паузы 45 мин и сохраняет причину кнопкой', async ({ page }) => {
   let saved: unknown = null
-  await page.route('**/api/**', async (route) => {
-    const url = new URL(route.request().url())
-    const path = url.pathname.replace(/^\/api/, '')
-    if (path === '/auth/session') return json(route, { authenticated: true, role: 'dispatcher', csrfToken: 'e2e' })
-    if (path === '/notifications') return json(route, { notifications: [] })
-    if (path === '/analytics/stops/s1/reason') { saved = route.request().postDataJSON(); return json(route, { id: 's1', reason: 'FUEL', reasonNote: null, reasonAt: '2026-11-30T12:00:00.000Z' }) }
-    if (path === '/analytics/stops') return json(route, stops)
-    return json(route, [])
+  await mock(page, (path, _url, route) => {
+    if (path === '/analytics/stops/s1/reason') { saved = route.request().postDataJSON(); return { id: 's1', reason: 'FUEL', reasonNote: null, reasonAt: '2026-11-30T12:00:00.000Z' } }
+    if (path === '/analytics/stops') return stops
+    return undefined
   })
   await page.goto('/analytics?tab=stops&from=2026-11-30&to=2026-11-30')
-  const list = page.getByRole('table', { name: 'Стоянки за период' })
-  await expect(list.getByRole('row', { name: /неизвестно/ })).toContainText('1 ч 35 мин')
+  const list = page.getByRole('list', { name: 'Стоянки за период' })
+  await expect(list.getByRole('listitem').filter({ hasText: 'неизвестно' })).toContainText('1 ч 35 мин')
   await expect(list).not.toContainText('Autohof')
+  await expect(page.getByRole('img', { name: /LKW 187: неизвестно 1 ч 35 мин, пауза 45 мин 45 мин/ })).toBeVisible()
   await page.getByLabel('Показать паузы 45 мин, суточный отдых и точки Auftrag').check()
-  await expect(list.getByRole('row', { name: /пауза 45 мин/ })).toContainText('Autohof')
-  await page.getByLabel('Причина стоянки LKW 187').selectOption('FUEL')
+  await expect(list.getByRole('listitem').filter({ hasText: 'пауза 45 мин' })).toContainText('Autohof')
+  await page.getByRole('group', { name: 'Причина стоянки LKW 187' }).getByRole('button', { name: 'заправка' }).click()
   await expect.poll(() => saved).toEqual({ reason: 'FUEL', note: null })
+})
+
+test('аналитика: поиск — Auftrag, его маршрут с км между точками, переход к машине', async ({ page }) => {
+  const tour = {
+    id: 't1', orderNumber: '71125151', status: 'ACTIVE', customer: 'Muster Werke', vehicle: { id: 'v1', vehicleNumber: '187' }, trailer: 'GÖ-FX 503',
+    startAt: '2026-11-30T03:52:00.000Z', endAt: null, km: 116, kmFinal: false, durationSeconds: 25_380, standingSeconds: 5700, drivingSeconds: 19_680, unexplainedSeconds: 5700, lateMinutes: 10,
+    points: [
+      { id: 'a', type: 'LOAD', place: 'Lager, Göttingen', appointment: '30.11 05:00', arrivedAt: '2026-11-30T03:52:00.000Z', completedAt: '2026-11-30T04:38:00.000Z', lateMinutes: -8, state: 'DONE',
+        leg: { km: 48, plannedKm: 45, stops: [{ kind: 'UNKNOWN', seconds: 5700, place: 'Industriestraße 4, Kassel', reason: null }] } },
+      { id: 'b', type: 'UNLOAD', place: 'Werk, Kassel', appointment: '30.11 09:00', arrivedAt: '2026-11-30T08:10:00.000Z', completedAt: null, lateMinutes: 10, state: 'CURRENT', leg: { km: null, plannedKm: 152, stops: [] } },
+      { id: 'c', type: 'UNLOAD', place: 'Erfurt', appointment: '30.11 15:00', arrivedAt: null, completedAt: null, lateMinutes: null, state: 'PLANNED', leg: null }
+    ]
+  }
+  const vehicle = {
+    from: '2026-11-30', to: '2026-11-30', vehicle: { id: 'v1', vehicleNumber: '187', licensePlate: 'GÖ-FX 187', dispatcher: 'Anna Demo', currentTrailer: 'GÖ-FX 503' },
+    km: { days: [{ day: '2026-11-30', km: 116, source: 'ODOMETER' }], totalKm: 116, drivingDays: 1, averageKm: 116 },
+    tours: [{ id: 't1', orderNumber: '71125151', status: 'ACTIVE', vehicleId: 'v1', vehicleNumber: '187', route: 'Göttingen → Kassel → Erfurt', trailer: 'GÖ-FX 503', startAt: '2026-11-30T03:52:00.000Z', endAt: null, km: 116, kmFinal: false, lateMinutes: 10 }],
+    trailers: ['GÖ-FX 503'], stops: { seconds: { ...zero, UNKNOWN: 5700 }, count: 1, list: [{ id: 's1', startAt: '2026-11-30T05:10:00.000Z', endAt: '2026-11-30T06:45:00.000Z', seconds: 5700, open: false, kind: 'UNKNOWN', place: 'Industriestraße 4, Kassel', reason: null }] }
+  }
+  await mock(page, (path) => {
+    if (path === '/analytics/search') return { results: [{ type: 'tour', id: 't1', label: '71125151', detail: 'LKW 187 · Göttingen → Kassel → Erfurt · в пути', vehicleNumber: '187' }] }
+    if (path === '/analytics/tours/t1') return tour
+    if (path === '/analytics/vehicles/v1') return vehicle
+    return undefined
+  })
+  await page.goto('/analytics?tab=search&from=2026-11-30&to=2026-11-30')
+  await page.getByLabel('Поиск по машине, номеру Auftrag или трейлеру').fill('7112')
+  await page.getByRole('button', { name: /Auftrag\s*71125151/ }).click()
+  await expect(page.getByRole('heading', { name: /71125151/ })).toBeVisible()
+  await expect(page.getByText('116 км').first()).toBeVisible()
+  await expect(page.getByText('дальше 48 км')).toBeVisible()
+  await expect(page.getByText('дальше ~152 км по плану')).toBeVisible()
+  await page.getByRole('button', { name: 'LKW 187 — вся статистика' }).click()
+  await expect(page.getByRole('heading', { name: /LKW 187/ })).toBeVisible()
+  await expect(page.getByText('Ведёт Anna Demo · сейчас с трейлером GÖ-FX 503')).toBeVisible()
+  await expect(page).toHaveURL(/type=vehicle&id=v1/)
 })
