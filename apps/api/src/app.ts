@@ -61,6 +61,7 @@ import { registerVehicleAssignmentRoutes } from './routes/vehicle-assignment.js'
 import { registerVehicleStatusSettingsRoutes } from './routes/vehicle-status-settings.js';
 import { registerAnalyticsRoutes } from './routes/analytics.js';
 import { DailyDistanceService } from './services/daily-distance.js';
+import { StopJournal } from './services/stop-journal.js';
 import { registerDailyStatusRoutes } from './routes/daily-status.js';
 import { registerAddressBookRoutes } from './routes/address-book.js';
 import { AddressBookSync } from './services/address-book.js';
@@ -341,6 +342,7 @@ const routeDeviation = new RouteDeviationService(prisma, currentPosition, (input
   (vehicleId, now) => trafficService.rerouteFromGps(vehicleId, now));
 const restAtStop: RestAtStopService = new RestAtStopService(prisma, webfleetLive, (input) => notificationService.publish(input));
 const dailyDistance = new DailyDistanceService(prisma, (objectUid, objectNo) => webfleetLive.tripsFor(objectUid, objectNo));
+const stopJournal = new StopJournal(prisma, webfleetLive);
 const scenarioService = new RouteScenarioService(prisma, routingService, currentPosition, driverBudget);
 const driverHours = (vehicleId: string, now: Date) => readDriverHours(prisma, webfleetLive, vehicleId, now);
 const terminService = new TerminService(prisma, routingService, currentPosition, driverHours);
@@ -633,6 +635,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
       await tickStep('traffic', () => trafficService.tick());
       await tickStep('dailyStatus', () => dailyStatus.runIfDue(new Date()));
       await tickStep('dailyDistance', () => dailyDistance.run(new Date()));
+      await tickStep('stopJournal', () => stopJournal.run(new Date()));
       // New decisions reach the dispatchers' phones even when the app is closed.
       await tickStep('push', () => pushService.sweep(() => notificationService.list(), (dispatcherId, ownOnly) => visibleTo(dispatcherId, ownOnly ? 'MINE' : 'ALL')));
       lastNotificationRefreshAt = Date.now();

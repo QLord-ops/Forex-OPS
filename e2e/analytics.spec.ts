@@ -67,3 +67,37 @@ test('аналитика: вкладка «Пробег» показывает �
   await expect(page.getByRole('row', { name: /LKW 204/ })).toContainText('–')
   await expect(page.getByRole('row', { name: /Весь парк/ })).toContainText('553')
 })
+
+const zero = { UNKNOWN: 0, TRAFFIC: 0, BREAK_LONG: 0, WAITING: 0, WORK: 0, BREAK: 0, DAILY_REST: 0, AT_STOP: 0 }
+const stopOf = (id: string, kind: string, minutes: number, extra: Record<string, unknown> = {}) => ({
+  id, vehicleId: 'v1', vehicleNumber: '187', startAt: '2026-11-30T09:00:00.000Z', endAt: new Date(Date.parse('2026-11-30T09:00:00.000Z') + minutes * 60_000).toISOString(),
+  seconds: minutes * 60, open: false, latitude: 51.5, longitude: 9.9, place: 'Industriestraße 4, Kassel', placeKind: null, kind, tourId: null, orderNumber: null,
+  tacho: { breakSec: 0, restSec: 0, workSec: 0, waitSec: 0, driveSec: 0 }, reason: null, reasonNote: null, reasonBy: null, reasonAt: null, ...extra
+})
+const stops = {
+  from: '2026-11-30', to: '2026-11-30', truncated: false,
+  stops: [stopOf('s1', 'UNKNOWN', 95), stopOf('s2', 'BREAK', 45, { place: 'Autohof Lutterberg, A7', placeKind: 'Autohof', tacho: { breakSec: 2700, restSec: 0, workSec: 0, waitSec: 0, driveSec: 0 } })],
+  vehicles: [{ vehicleId: 'v1', vehicleNumber: '187', seconds: { ...zero, UNKNOWN: 5700, BREAK: 2700 }, totalSeconds: 8400, count: 2 }],
+  totals: { ...zero, UNKNOWN: 5700, BREAK: 2700 }
+}
+
+test('аналитика: «Стоянки» прячет паузы 45 мин и сохраняет причину диспетчера', async ({ page }) => {
+  let saved: unknown = null
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname.replace(/^\/api/, '')
+    if (path === '/auth/session') return json(route, { authenticated: true, role: 'dispatcher', csrfToken: 'e2e' })
+    if (path === '/notifications') return json(route, { notifications: [] })
+    if (path === '/analytics/stops/s1/reason') { saved = route.request().postDataJSON(); return json(route, { id: 's1', reason: 'FUEL', reasonNote: null, reasonAt: '2026-11-30T12:00:00.000Z' }) }
+    if (path === '/analytics/stops') return json(route, stops)
+    return json(route, [])
+  })
+  await page.goto('/analytics?tab=stops&from=2026-11-30&to=2026-11-30')
+  const list = page.getByRole('table', { name: 'Стоянки за период' })
+  await expect(list.getByRole('row', { name: /неизвестно/ })).toContainText('1 ч 35 мин')
+  await expect(list).not.toContainText('Autohof')
+  await page.getByLabel('Показать паузы 45 мин, суточный отдых и точки Auftrag').check()
+  await expect(list.getByRole('row', { name: /пауза 45 мин/ })).toContainText('Autohof')
+  await page.getByLabel('Причина стоянки LKW 187').selectOption('FUEL')
+  await expect.poll(() => saved).toEqual({ reason: 'FUEL', note: null })
+})
