@@ -59,6 +59,7 @@ import { registerDriverRoutes } from './routes/driver.js';
 import { driverOrigins, registerDriverAuth } from './services/driver-auth.js';
 import { registerVehicleAssignmentRoutes } from './routes/vehicle-assignment.js';
 import { registerVehicleStatusSettingsRoutes } from './routes/vehicle-status-settings.js';
+import { registerAnalyticsRoutes } from './routes/analytics.js';
 import { registerDailyStatusRoutes } from './routes/daily-status.js';
 import { registerAddressBookRoutes } from './routes/address-book.js';
 import { AddressBookSync } from './services/address-book.js';
@@ -530,6 +531,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   registerVehicleAssignmentRoutes(app, prisma);
   registerVehicleStatusSettingsRoutes(app, prisma);
   registerDailyStatusRoutes(app, dailyStatus);
+  registerAnalyticsRoutes(app, prisma);
   registerAddressBookRoutes(app, prisma, addressBook, ownAddresses);
   registerOrderDocumentRoutes(app, orderDocuments, importHealth);
   registerImportRuleRoutes(app, importLearning);

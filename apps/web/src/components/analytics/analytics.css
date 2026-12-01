@@ -1,0 +1,32 @@
+.analytics-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid rgb(var(--ln-e3e8ef)); scrollbar-width: none; }
+.analytics-tab { flex: none; min-height: 40px; border-bottom: 2px solid transparent; padding: 0 12px; color: rgb(var(--tx-475569)); font-size: .875rem; font-weight: 500; white-space: nowrap; }
+.analytics-tab:hover { color: rgb(var(--tx-0f172a)); }
+.analytics-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.analytics-tab-active { border-bottom-color: var(--acc); color: rgb(var(--tx-0f172a)); }
+
+.analytics-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.analytics-hint { margin-top: 2px; color: rgb(var(--tx-64748b)); font-size: .8125rem; }
+.analytics-muted { color: rgb(var(--tx-64748b)); }
+
+.analytics-period { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.analytics-presets { display: flex; gap: 4px; }
+.analytics-preset { min-height: 36px; border: 1px solid rgb(var(--ln-e3e8ef)); border-radius: 8px; padding: 0 10px; color: rgb(var(--tx-475569)); font-size: .8125rem; font-weight: 500; }
+.analytics-preset:hover { color: rgb(var(--tx-0f172a)); }
+.analytics-preset:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.analytics-preset-active { border-color: var(--acc); color: rgb(var(--tx-0f172a)); }
+.analytics-date { display: flex; flex-direction: column; gap: 2px; }
+.analytics-date .field-input { min-height: 36px; width: 150px; }
+.analytics-download { min-height: 36px; }
+.analytics-error { flex-basis: 100%; color: rgb(var(--tx-b91c1c)); font-size: .8125rem; }
+
+.analytics-idle summary { cursor: pointer; padding: 8px 0; color: rgb(var(--tx-475569)); font-size: .875rem; font-weight: 500; }
+.analytics-idle summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .analytics-period { width: 100%; }
+  .analytics-presets { flex-basis: 100%; }
+  .analytics-preset { flex: 1; }
+  .analytics-date { flex: 1 1 130px; }
+  .analytics-date .field-input { width: 100%; }
+  .analytics-download { flex-basis: 100%; justify-content: center; }
+}
