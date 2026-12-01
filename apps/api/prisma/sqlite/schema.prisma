@@ -48,6 +48,8 @@ model Vehicle {
   dailyStatusRows DailyStatusRow[]
   driverShifts DriverShift[]
   baseVisits BaseVisit[]
+  dayDistances VehicleDayDistance[]
+  stops VehicleStop[]
 
   @@index([assignedDispatcherId])
   @@index([line, statusGroup])
@@ -88,6 +90,7 @@ model Tour {
   events       Event[]
   alerts       Alert[]
   document     OrderDocument?
+  distance     TourDistance?
 
   @@index([vehicleId, status])
   @@index([previousTourId])
@@ -784,4 +787,88 @@ model AppSetting {
   valueJson String
   updatedByDispatcherId String?
   updatedAt DateTime @updatedAt
+}
+
+/// Kilometres a truck drove on one Berlin day (owner, 30.11.2026): from the odometer in the Webfleet positions, or the sum of
+/// its Webfleet trips when the odometer is missing. No position, no driver: kept without a limit.
+model VehicleDayDistance {
+  id String @id @default(cuid())
+  vehicleId String
+  /// Berlin calendar day, YYYY-MM-DD.
+  day String
+  km Float
+  odometerStartKm Float?
+  odometerEndKm Float?
+  /// ODOMETER | TRIPS
+  source String
+  updatedAt DateTime @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@unique([vehicleId, day])
+  @@index([day])
+}
+
+/// One standstill of a truck from its Webfleet GPS, with why it stood (owner, 30.11.2026): the kind OPS works out, the share of
+/// each tachograph activity (truck only, never the driver) and the reason a dispatcher adds. Deleted after
+/// STOP_HISTORY_RETENTION_DAYS (90 by default), as it holds a place.
+model VehicleStop {
+  id String @id @default(cuid())
+  vehicleId String
+  startAt DateTime
+  endAt DateTime
+  seconds Int
+  /// The truck still stands there; endAt grows on every pass.
+  open Boolean @default(true)
+  latitude Float
+  longitude Float
+  /// Webfleet's place text (Autohof, Rastplatz, street).
+  place String?
+  tourId String?
+  stopId String?
+  /// AT_STOP | BASE | DAILY_REST | BREAK | BREAK_LONG | WAITING | WORK | TRAFFIC | UNKNOWN
+  kind String
+  tachoBreakSec Int @default(0)
+  tachoRestSec Int @default(0)
+  tachoWorkSec Int @default(0)
+  tachoWaitSec Int @default(0)
+  /// The tachograph said driving while the truck stood: a queue or a jam.
+  tachoDriveSec Int @default(0)
+  /// The last pass that counted tachograph time, so a pass never counts the same minutes twice.
+  tachoSampledAt DateTime?
+  reason String?
+  reasonNote String?
+  reasonByDispatcherId String?
+  reasonAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@unique([vehicleId, startAt])
+  @@index([vehicleId, endAt])
+  @@index([endAt])
+}
+
+/// Kilometres of one tour (owner, 30.11.2026): the odometer when the truck arrived at the first stop and when it finished the last
+/// (or now, while the tour runs), plus the odometer at each stop for the kilometres between stops. Counted from the stored
+/// Webfleet positions while they still exist (5 days) and kept with the tour.
+model TourDistance {
+  id String @id @default(cuid())
+  tourId String @unique
+  vehicleId String
+  startAt DateTime
+  endAt DateTime?
+  startOdometerKm Float?
+  endOdometerKm Float?
+  km Float?
+  /// The tour is done and its last reading is in: never counted again.
+  final Boolean @default(false)
+  /// [{ "stopId", "arrivedKm", "completedKm" }]
+  pointsJson String @default("[]")
+  updatedAt DateTime @updatedAt
+
+  tour Tour @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, startAt])
 }

@@ -45,7 +45,12 @@ const modelOrder = [
   "driverShift",
   // A week at the base belongs to its truck.
   "baseVisit",
+  // Kilometres per day and standstills belong to their truck.
+  "vehicleDayDistance",
+  "vehicleStop",
   "tour",
+  // Kilometres of a tour belong to it.
+  "tourDistance",
   "stop",
   "leg",
   "event",
@@ -144,6 +149,9 @@ function assertRelations(data) {
     requireId(stopIds.has(row.fromStopId), `Leg ${row.id} has missing origin stop ${row.fromStopId}`);
     requireId(stopIds.has(row.toStopId), `Leg ${row.id} has missing destination stop ${row.toStopId}`);
   }
+  for (const row of data.tourDistance) {
+    requireId(tourIds.has(row.tourId), `TourDistance ${row.id} has missing tour ${row.tourId}`);
+  }
   for (const model of ["event", "alert"]) {
     for (const row of data[model]) {
       requireId(vehicleIds.has(row.vehicleId), `${model} ${row.id} has missing vehicle ${row.vehicleId}`);
@@ -151,7 +159,7 @@ function assertRelations(data) {
       requireId(stopIds.has(row.stopId), `${model} ${row.id} has missing stop ${row.stopId}`);
     }
   }
-  for (const model of ["vehicleIntegration", "vehicleTelemetry", "vehicleIssue", "driverShift", "baseVisit"]) {
+  for (const model of ["vehicleIntegration", "vehicleTelemetry", "vehicleIssue", "driverShift", "baseVisit", "vehicleDayDistance", "vehicleStop"]) {
     for (const row of data[model]) {
       requireId(vehicleIds.has(row.vehicleId), `${model} ${row.id} has missing vehicle ${row.vehicleId}`);
     }

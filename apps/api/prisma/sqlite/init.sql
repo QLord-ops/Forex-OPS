@@ -592,3 +592,65 @@ CREATE TABLE "AppSetting" (
     "updatedByDispatcherId" TEXT,
     "updatedAt" DATETIME NOT NULL
 );
+
+CREATE TABLE "VehicleDayDistance" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "vehicleId" TEXT NOT NULL,
+    "day" TEXT NOT NULL,
+    "km" REAL NOT NULL,
+    "odometerStartKm" REAL,
+    "odometerEndKm" REAL,
+    "source" TEXT NOT NULL,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "VehicleDayDistance_vehicleId_fkey" FOREIGN KEY ("vehicleId") REFERENCES "Vehicle" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX "VehicleDayDistance_vehicleId_day_key" ON "VehicleDayDistance"("vehicleId", "day");
+CREATE INDEX "VehicleDayDistance_day_idx" ON "VehicleDayDistance"("day");
+
+CREATE TABLE "VehicleStop" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "vehicleId" TEXT NOT NULL,
+    "startAt" DATETIME NOT NULL,
+    "endAt" DATETIME NOT NULL,
+    "seconds" INTEGER NOT NULL,
+    "open" BOOLEAN NOT NULL DEFAULT true,
+    "latitude" REAL NOT NULL,
+    "longitude" REAL NOT NULL,
+    "place" TEXT,
+    "tourId" TEXT,
+    "stopId" TEXT,
+    "kind" TEXT NOT NULL,
+    "tachoBreakSec" INTEGER NOT NULL DEFAULT 0,
+    "tachoRestSec" INTEGER NOT NULL DEFAULT 0,
+    "tachoWorkSec" INTEGER NOT NULL DEFAULT 0,
+    "tachoWaitSec" INTEGER NOT NULL DEFAULT 0,
+    "tachoDriveSec" INTEGER NOT NULL DEFAULT 0,
+    "tachoSampledAt" DATETIME,
+    "reason" TEXT,
+    "reasonNote" TEXT,
+    "reasonByDispatcherId" TEXT,
+    "reasonAt" DATETIME,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "VehicleStop_vehicleId_fkey" FOREIGN KEY ("vehicleId") REFERENCES "Vehicle" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX "VehicleStop_vehicleId_startAt_key" ON "VehicleStop"("vehicleId", "startAt");
+CREATE INDEX "VehicleStop_vehicleId_endAt_idx" ON "VehicleStop"("vehicleId", "endAt");
+CREATE INDEX "VehicleStop_endAt_idx" ON "VehicleStop"("endAt");
+
+CREATE TABLE "TourDistance" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "tourId" TEXT NOT NULL,
+    "vehicleId" TEXT NOT NULL,
+    "startAt" DATETIME NOT NULL,
+    "endAt" DATETIME,
+    "startOdometerKm" REAL,
+    "endOdometerKm" REAL,
+    "km" REAL,
+    "final" BOOLEAN NOT NULL DEFAULT false,
+    "pointsJson" TEXT NOT NULL DEFAULT '[]',
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "TourDistance_tourId_fkey" FOREIGN KEY ("tourId") REFERENCES "Tour" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX "TourDistance_tourId_key" ON "TourDistance"("tourId");
+CREATE INDEX "TourDistance_vehicleId_startAt_idx" ON "TourDistance"("vehicleId", "startAt");
