@@ -293,6 +293,8 @@ export interface VehicleCardData {
   events: { status: CardFeedStatus; unresolved: number; items: CardEvent[] } | null
   trips: { status: CardFeedStatus; items: CardTrip[] } | null
   maintenance: { status: CardFeedStatus; items: CardMaintenance[] } | null
+  /** Kilometres since 00:00 Berlin: odometer, or Webfleet trips (≈); absent from older servers. */
+  distanceToday?: { km: number; source: 'ODOMETER' | 'TRIPS' } | null
 }
 
 export interface VehicleTrack { checkedAt: string; points: Coordinate[] }

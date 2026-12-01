@@ -30,3 +30,14 @@
   .analytics-date .field-input { width: 100%; }
   .analytics-download { flex-basis: 100%; justify-content: center; }
 }
+
+.analytics-grid { min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: .8125rem; }
+.analytics-grid th, .analytics-grid td { border-bottom: 1px solid rgb(var(--ln-e3e8ef)); padding: 8px 10px; white-space: nowrap; }
+.analytics-grid thead th { color: rgb(var(--tx-64748b)); font-size: .75rem; font-weight: 600; text-align: left; vertical-align: bottom; }
+.analytics-grid tfoot th, .analytics-grid tfoot td { border-bottom: 0; border-top: 1px solid rgb(var(--ln-e3e8ef)); }
+.analytics-km { text-align: right !important; font-variant-numeric: tabular-nums; }
+.analytics-grid thead .analytics-km span { display: block; }
+.analytics-weekday { color: rgb(var(--tx-64748b)); font-weight: 500; }
+.analytics-today { color: rgb(var(--tx-0f172a)) !important; }
+.analytics-strong { font-weight: 600; }
+.analytics-sticky { position: sticky; left: 0; z-index: 1; background: rgb(var(--bg-ffffff)); text-align: left; font-weight: 600; }

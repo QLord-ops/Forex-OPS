@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { periodOf } from '../services/analytics-period.js';
 import { buildTableWorkbook, sendWorkbook } from '../services/analytics-export.js';
+import { distanceReport } from '../services/daily-distance.js';
 import { requireDispatcherRoles } from '../services/dispatcher-auth.js';
 import { trailerReport } from '../services/trailer-analytics.js';
 
@@ -17,6 +18,25 @@ const periodFrom = (request: FastifyRequest) => periodOf(periodQuery.parse(reque
 /** The boss's figures (owner, 30.11.2026): read-only for every dispatcher, the whole fleet. */
 export function registerAnalyticsRoutes(app: FastifyInstance, prisma: PrismaClient) {
   const anyone = { preHandler: requireDispatcherRoles('admin', 'dispatcher') };
+
+  app.get('/analytics/distance', anyone, async (request) => distanceReport(prisma, periodFrom(request)));
+
+  app.get('/analytics/distance.xlsx', anyone, async (request, reply) => {
+    const period = periodFrom(request);
+    const report = await distanceReport(prisma, period);
+    const cell = (value: { km: number; source: string } | null | undefined) => value ? value.km : null;
+    const buffer = await buildTableWorkbook([{
+      sheet: 'Пробег', title: `Пробег по дням, км · ${dayLabel(period.from)} – ${dayLabel(period.to)}`,
+      notes: ['Км за день по Берлину: по одометру Webfleet; где одометра нет — по поездкам Webfleet. Пусто — данных нет.'],
+      headers: ['Машина', 'Номер', ...report.days.map((key) => dayLabel(key).slice(0, 5)), 'Итого', 'Дней в пути', 'Ø за день в пути'],
+      widths: [10, 13, ...report.days.map(() => 8), 10, 12, 15],
+      rows: [
+        ...report.vehicles.map((row) => [row.vehicleNumber, row.licensePlate ?? '', ...report.days.map((key) => cell(row.days[key])), row.totalKm, row.drivingDays, row.averageKm]),
+        ['Весь парк', '', ...report.days.map((key) => report.totals.byDay[key] ?? 0), report.totals.km, null, null]
+      ]
+    }]);
+    return sendWorkbook(reply, `Пробег ${period.from} – ${period.to}.xlsx`, buffer);
+  });
 
   app.get('/analytics/trailers', anyone, async (request) => trailerReport(prisma, periodFrom(request)));
 

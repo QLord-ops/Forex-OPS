@@ -39,3 +39,31 @@ test('аналитика: вкладка «Трейлеры» показывае
   await page.getByRole('button', { name: 'Скачать Excel' }).click()
   expect((await download).suggestedFilename()).toBe('Трейлеры 2026-11-24 – 2026-11-30.xlsx')
 })
+
+const distance = {
+  from: '2026-11-29', to: '2026-11-30', days: ['2026-11-29', '2026-11-30'],
+  vehicles: [
+    { vehicleId: 'v1', vehicleNumber: '187', licensePlate: 'NOM-FX 187', days: { '2026-11-29': { km: 412.4, source: 'ODOMETER' }, '2026-11-30': { km: 140.4, source: 'TRIPS' } }, totalKm: 552.8, drivingDays: 2, averageKm: 276 },
+    { vehicleId: 'v2', vehicleNumber: '204', licensePlate: null, days: { '2026-11-29': null, '2026-11-30': { km: 0, source: 'ODOMETER' } }, totalKm: 0, drivingDays: 0, averageKm: null }
+  ],
+  totals: { km: 552.8, byDay: { '2026-11-29': 412.4, '2026-11-30': 140.4 } }, todayAsOf: '2026-11-30T14:10:00.000Z'
+}
+
+test('аналитика: вкладка «Пробег» показывает км по дням, «≈» по поездкам и итог парка', async ({ page }) => {
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname.replace(/^\/api/, '')
+    if (path === '/auth/session') return json(route, { authenticated: true, role: 'dispatcher', csrfToken: 'e2e' })
+    if (path === '/notifications') return json(route, { notifications: [] })
+    if (path === '/analytics/distance') return json(route, distance)
+    return json(route, [])
+  })
+  await page.goto('/analytics?tab=distance&from=2026-11-29&to=2026-11-30')
+  await expect(page.getByRole('tab', { name: 'Пробег' })).toHaveAttribute('aria-selected', 'true')
+  const row = page.getByRole('row', { name: /LKW 187/ })
+  await expect(row).toContainText('412')
+  await expect(row).toContainText('≈ 140')
+  await expect(row).toContainText('553')
+  await expect(page.getByRole('row', { name: /LKW 204/ })).toContainText('–')
+  await expect(page.getByRole('row', { name: /Весь парк/ })).toContainText('553')
+})
