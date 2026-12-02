@@ -7,16 +7,21 @@ import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { usePolling } from '../hooks/usePolling'
 import { accountsApi, customersApi, type DispatcherAccount } from '../lib/api'
 import { currentDispatcher, currentDispatcherRole } from '../lib/auth'
+import { DEPARTMENT_LABEL, DEPARTMENTS, defaultRoleOf, isDispatchDesk, type Department } from '../lib/departments'
 import { accountCounts, filterAccounts, initialsOf, lastLoginText, type AccountFilter } from '../lib/dispatcher-list'
 
 const MIN_PASSWORD = 12
 
-/** Admin page: personal dispatcher accounts. Accounts are switched off, never deleted, so history keeps its names. */
+/**
+ * Admin page: personal accounts of the dispatch desk, accounting and IT (owner, 02.12.2026). Accounts are switched off,
+ * never deleted, so history keeps its names.
+ */
 export function DispatchersPage() {
   const isAdmin = currentDispatcherRole() === 'admin'
   const { data, error, loading, refetch } = usePolling(accountsApi.list, 0, isAdmin)
   const customers = usePolling(customersApi.list, 0, isAdmin).data ?? []
-  const [form, setForm] = useState({ login: '', displayName: '', role: 'dispatcher' as 'admin' | 'dispatcher', password: '' })
+  const emptyForm = { login: '', displayName: '', department: 'dispatch' as Department, role: 'dispatcher' as 'admin' | 'dispatcher', password: '' }
+  const [form, setForm] = useState(emptyForm)
   const [creating, setCreating] = useState(false)
   const [filter, setFilter] = useState<AccountFilter>('active')
   const [query, setQuery] = useState('')
@@ -34,8 +39,13 @@ export function DispatchersPage() {
   const accounts = data ?? []
   const counts = accountCounts(accounts)
   const shown = filterAccounts(accounts, filter, query, (id) => lineNames.get(id))
+  const otherDepartments = counts.departments.accounting + counts.departments.it > 0
   const filters: Array<{ id: AccountFilter; label: string; count: number }> = [
     { id: 'active', label: 'Активные', count: counts.active },
+    // Department chips appear once someone works outside the dispatch desk.
+    ...(otherDepartments ? [{ id: 'dispatch' as const, label: 'Диспетчеры', count: counts.departments.dispatch }] : []),
+    ...(counts.departments.accounting ? [{ id: 'accounting' as const, label: DEPARTMENT_LABEL.accounting, count: counts.departments.accounting }] : []),
+    ...(counts.departments.it ? [{ id: 'it' as const, label: DEPARTMENT_LABEL.it, count: counts.departments.it }] : []),
     { id: 'no-lines', label: 'Без линий', count: counts.noLines },
     { id: 'off', label: 'Отключённые', count: counts.off }
   ]
@@ -58,7 +68,7 @@ export function DispatchersPage() {
     event.preventDefault()
     void run('create', async () => {
       await accountsApi.create({ ...form, login: form.login.trim().toLowerCase(), displayName: form.displayName.trim() })
-      setForm({ login: '', displayName: '', role: 'dispatcher', password: '' })
+      setForm(emptyForm)
       setCreating(false)
     }, 'Аккаунт создан. Сообщите пароль коллеге лично и попросите сменить его после входа.')
   }
@@ -90,16 +100,16 @@ export function DispatchersPage() {
       <Link to="/settings" className="accounts-back"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Настройки</Link>
       <div className="page-header">
         <div className="min-w-0">
-          <h1 className="page-title">Диспетчеры</h1>
-          <p className="page-subtitle">Личные аккаунты: каждый входит под своим логином, журнал показывает, кто что сделал</p>
+          <h1 className="page-title">Сотрудники</h1>
+          <p className="page-subtitle">Личные аккаунты диспетчеров, бухгалтерии и IT: каждый входит под своим логином, журнал показывает, кто что сделал</p>
         </div>
         <button type="button" className="primary-button" aria-expanded={creating} aria-controls="new-dispatcher" onClick={() => setCreating((value) => !value)}>
-          <UserPlus className="h-4 w-4" aria-hidden="true" />Новый диспетчер
+          <UserPlus className="h-4 w-4" aria-hidden="true" />Новый сотрудник
         </button>
       </div>
 
       {creating ? <section id="new-dispatcher" className="work-surface accounts-new" aria-labelledby="new-dispatcher-title">
-        <h2 id="new-dispatcher-title" className="section-title">Новый диспетчер</h2>
+        <h2 id="new-dispatcher-title" className="section-title">Новый сотрудник</h2>
         <form className="accounts-new-form" onSubmit={create}>
           <label className="block text-sm">
             <span className="metric-label">Логин</span>
@@ -109,6 +119,12 @@ export function DispatchersPage() {
           <label className="block text-sm">
             <span className="metric-label">Имя и фамилия</span>
             <input className="field-input" required minLength={2} maxLength={80} value={form.displayName} onChange={(event) => setForm({ ...form, displayName: event.target.value })} placeholder="Anna Beispiel" />
+          </label>
+          <label className="block text-sm">
+            <span className="metric-label">Отдел</span>
+            <select className="field-input" value={form.department} onChange={(event) => { const department = event.target.value as Department; setForm({ ...form, department, role: defaultRoleOf(department) }) }}>
+              {DEPARTMENTS.map((department) => <option key={department} value={department}>{DEPARTMENT_LABEL[department]}</option>)}
+            </select>
           </label>
           <label className="block text-sm">
             <span className="metric-label">Роль</span>
@@ -124,7 +140,8 @@ export function DispatchersPage() {
           <div className="accounts-new-actions">
             <button type="submit" className="primary-button" disabled={busy !== null || form.password.length < MIN_PASSWORD}>{busy === 'create' ? 'Создаём…' : 'Создать'}</button>
             <button type="button" className="secondary-button" onClick={() => setCreating(false)}>Отмена</button>
-            <p className="accounts-hint">Пароль — не меньше {MIN_PASSWORD} символов. Его не видно ни в журнале, ни администратору после сохранения. Сообщите его коллеге лично.</p>
+            <p className="accounts-hint">Пароль — не меньше {MIN_PASSWORD} символов. Его не видно ни в журнале, ни администратору после сохранения. Сообщите его коллеге лично.
+              {isDispatchDesk(form.department) ? null : ' Бухгалтерия и IT не берут машины, линии и подмены и не попадают в список «Передать».'}</p>
           </div>
         </form>
       </section> : null}
@@ -134,7 +151,7 @@ export function DispatchersPage() {
       <div className="accounts-toolbar">
         <label className="accounts-search">
           <Search className="h-4 w-4" aria-hidden="true" />
-          <input type="search" aria-label="Найти диспетчера по имени, логину или линии" placeholder="Имя, логин или линия" value={query} maxLength={80} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" aria-label="Найти сотрудника по имени, логину, отделу или линии" placeholder="Имя, логин, отдел или линия" value={query} maxLength={80} onChange={(event) => setQuery(event.target.value)} />
         </label>
         <div className="accounts-filters" role="group" aria-label="Показать">
           {filters.map((item) => <button key={item.id} type="button" className="accounts-filter" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
@@ -146,15 +163,16 @@ export function DispatchersPage() {
 
       <section className="work-surface accounts-list" aria-label="Аккаунты">
         {loading && !data ? <LoadingState /> : error && !data ? <ErrorState error={error} onRetry={refetch} /> : !accounts.length ? <EmptyState label="Аккаунтов пока нет. Создайте первый — после этого общий пароль диспетчера перестанет работать." />
-          : !shown.length ? <EmptyState label={query ? 'Никого не нашли.' : filter === 'no-lines' ? 'У всех активных диспетчеров есть линии.' : 'Отключённых аккаунтов нет.'} /> : (
+          : !shown.length ? <EmptyState label={query ? 'Никого не нашли.' : filter === 'no-lines' ? 'У всех активных диспетчеров есть линии.' : filter === 'off' ? 'Отключённых аккаунтов нет.' : 'В этом отделе никого нет.'} /> : (
           <table className="accounts-table">
             <thead>
-              <tr><th scope="col">Диспетчер</th><th scope="col">Роль</th><th scope="col">Линии</th><th scope="col">Последний вход</th><th scope="col"><span className="sr-only">Действия</span></th></tr>
+              <tr><th scope="col">Сотрудник</th><th scope="col">Отдел и роль</th><th scope="col">Линии</th><th scope="col">Последний вход</th><th scope="col"><span className="sr-only">Действия</span></th></tr>
             </thead>
             <tbody>
               {shown.map((account) => {
                 const self = account.id === me?.id
                 const resetting = resetFor === account.id
+                const desk = isDispatchDesk(account.department)
                 return (
                   <Fragment key={account.id}>
                     <tr className={account.active ? undefined : 'accounts-row-off'}>
@@ -166,24 +184,30 @@ export function DispatchersPage() {
                             <p className="accounts-sub"><span className="font-mono">{account.login}</span> · {account.active
                               ? <span className={account.onboardingCompletedAt ? undefined : 'accounts-warn'}>{account.onboardingCompletedAt ? 'обучение пройдено' : 'обучение не пройдено'}</span>
                               : 'отключён'}</p>
-                            <p className="accounts-sub"><Phone className="inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" /> {account.workPhone ?? <span className="accounts-warn">телефон для водителей не указан</span>}</p>
+                            {desk ? <p className="accounts-sub"><Phone className="inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" /> {account.workPhone ?? <span className="accounts-warn">телефон для водителей не указан</span>}</p> : null}
                           </div>
                         </div>
                       </td>
                       <td>
+                        <div className="accounts-role-cell">
+                        <select className="accounts-role" aria-label={`Отдел ${account.displayName}`} value={account.department ?? 'dispatch'} disabled={busy !== null || !account.active}
+                          onChange={(event) => void run(`department-${account.id}`, () => accountsApi.update(account.id, { department: event.target.value as Department }), 'Отдел изменён.')}>
+                          {DEPARTMENTS.map((department) => <option key={department} value={department}>{DEPARTMENT_LABEL[department]}</option>)}
+                        </select>
                         <select className="accounts-role" aria-label={`Роль ${account.displayName}`} value={account.role} disabled={self || busy !== null || !account.active}
                           onChange={(event) => void run(`role-${account.id}`, () => accountsApi.update(account.id, { role: event.target.value as 'admin' | 'dispatcher' }), 'Роль изменена.')}>
                           <option value="dispatcher">Диспетчер</option>
                           <option value="admin">Администратор</option>
                         </select>
+                        </div>
                       </td>
-                      <td><DispatcherLinesEditor account={account} customers={customers} onSaved={(text) => { setMessage({ tone: 'ok', text }); void refetch() }} /></td>
+                      <td>{desk ? <DispatcherLinesEditor account={account} customers={customers} onSaved={(text) => { setMessage({ tone: 'ok', text }); void refetch() }} /> : <span className="accounts-sub">Не ведёт машины и линии</span>}</td>
                       <td><span className="accounts-phone-label">Последний вход: </span><span className={`accounts-last${account.lastLoginAt ? '' : ' accounts-warn'}`}>{lastLoginText(account.lastLoginAt)}</span></td>
                       <td>
                         <div className="accounts-actions">
                           {account.active ? <button type="button" className="secondary-button" aria-expanded={resetting} disabled={busy !== null}
                             onClick={() => { setResetFor(resetting ? null : account.id); setResetPassword('') }}><KeyRound className="h-4 w-4" aria-hidden="true" />Сбросить пароль</button> : null}
-                          {account.active ? <button type="button" className="secondary-button" aria-expanded={phoneFor === account.id} disabled={busy !== null}
+                          {account.active && desk ? <button type="button" className="secondary-button" aria-expanded={phoneFor === account.id} disabled={busy !== null}
                             onClick={() => { setPhoneFor(phoneFor === account.id ? null : account.id); setPhoneValue(account.workPhone ?? '') }}><Phone className="h-4 w-4" aria-hidden="true" />Телефон</button> : null}
                           {!self ? <button type="button" className={account.active ? 'accounts-quiet' : 'secondary-button'} disabled={busy !== null} onClick={() => toggleActive(account)}>{account.active ? 'Отключить' : 'Включить'}</button> : null}
                         </div>

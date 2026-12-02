@@ -504,7 +504,7 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
 .accounts-back:hover { color: rgb(var(--tx-0f172a)); }
 .accounts-back:focus-visible, .accounts-link:focus-visible, .accounts-filter:focus-visible, .accounts-quiet:focus-visible, .accounts-off-link:focus-visible, .accounts-role:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .accounts-new { display: grid; gap: 12px; padding: 18px 20px; }
-.accounts-new-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 12px; }
+.accounts-new-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; gap: 12px; }
 .accounts-new-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .accounts-hint { color: var(--text-muted); font-size: .75rem; }
 .accounts-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
@@ -539,6 +539,7 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
 .accounts-warn { color: var(--scope-shared-ink); }
 .accounts-role { height: 32px; max-width: 100%; border: 1px solid rgb(var(--ln-dbe2ea)); border-radius: 8px; background: rgb(var(--bg-ffffff)); padding: 0 8px; color: rgb(var(--tx-0f172a)); font-size: .8125rem; }
 .accounts-role:disabled { opacity: .65; }
+.accounts-role-cell { display: grid; gap: 6px; }
 .account-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .account-line { display: inline-flex; min-height: 24px; align-items: center; gap: 6px; border-radius: 6px; background: rgb(var(--bg-f1f5f9)); padding: 2px 9px; color: rgb(var(--tx-0f172a)); font-size: .75rem; }
 .account-line-main { color: var(--scope-shared-ink); font-size: .6875rem; font-weight: 500; }

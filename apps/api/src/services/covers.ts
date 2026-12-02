@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { writeAuditLog, type AuditActor } from './audit-log.js';
+import { isDispatchDesk, notDispatchDeskText } from './departments.js';
 import { isMine, statusOwnerOf, type StatusOwner } from './customers.js';
 
 export class CoverError extends Error {
@@ -152,9 +153,11 @@ const until = (date: Date) => BERLIN_UNTIL.format(date).replace(',', '');
 export async function startCover(db: PrismaClient, input: StartCoverInput, actor: AuditActor, now = new Date()) {
   requireParty(actor, input.absentDispatcherId, input.coverDispatcherId);
   if (input.absentDispatcherId === input.coverDispatcherId) throw new CoverError('Выберите коллегу.');
-  const people = new Map((await db.dispatcher.findMany({ where: { id: { in: [input.absentDispatcherId, input.coverDispatcherId] } }, select: { id: true, displayName: true, active: true } })).map((person) => [person.id, person]));
+  const people = new Map((await db.dispatcher.findMany({ where: { id: { in: [input.absentDispatcherId, input.coverDispatcherId] } }, select: { id: true, displayName: true, active: true, department: true } })).map((person) => [person.id, person]));
   const absent = people.get(input.absentDispatcherId), cover = people.get(input.coverDispatcherId);
   if (!absent?.active || !cover?.active) throw new CoverError('Этот диспетчер не найден или отключён.');
+  const outsider = [absent, cover].find((person) => !isDispatchDesk(person.department));
+  if (outsider) throw new CoverError(notDispatchDeskText(outsider.displayName, outsider.department));
   if (!(input.endsAt.getTime() > now.getTime())) throw new CoverError('Время окончания подмены уже прошло.');
   if (input.endsAt.getTime() - now.getTime() > COVER_MAX_DAYS * 86_400_000) throw new CoverError(`Подмена — не дольше ${COVER_MAX_DAYS} дня. Продлить можно позже.`);
 
@@ -207,7 +210,7 @@ export async function teamOverview(db: PrismaClient, me: string | null, now = ne
   const covers = await activeCovers(db, now);
   const resolver = new CoverResolver(covers);
   const [people, lines, memberships, vehicles] = await Promise.all([
-    db.dispatcher.findMany({ where: { active: true }, select: { id: true, displayName: true }, orderBy: { displayName: 'asc' } }),
+    db.dispatcher.findMany({ where: { active: true, department: 'dispatch' }, select: { id: true, displayName: true }, orderBy: { displayName: 'asc' } }),
     db.customerLine.findMany({ where: { active: true }, select: { id: true, name: true, customer: { select: { name: true, color: true } } }, orderBy: [{ customer: { name: 'asc' } }, { sortIndex: 'asc' }, { name: 'asc' }] }),
     db.dispatcherLine.findMany({ where: { dispatcher: { active: true } }, select: { dispatcherId: true, lineId: true, isPrimary: true } }),
     db.vehicle.findMany({ select: { assignedDispatcherId: true, customerLineId: true } })

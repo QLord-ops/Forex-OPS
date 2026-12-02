@@ -22,7 +22,7 @@ export function MorePage() {
     { to: '/customers', label: 'Заказчики', icon: Building2 },
     { to: '/team', label: 'Команда', note: 'подменить коллегу', icon: UsersRound },
     { to: '/analytics', label: 'Аналитика', icon: ChartColumn },
-    ...(role === 'admin' ? [{ to: '/dispatchers', label: 'Диспетчеры', icon: Users }] : []),
+    ...(role === 'admin' ? [{ to: '/dispatchers', label: 'Сотрудники', icon: Users }] : []),
     { to: '/settings', label: 'Настройки', note: 'рабочие часы, правила', icon: Settings }
   ]
   return <div className="more-page">

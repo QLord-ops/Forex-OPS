@@ -25,7 +25,7 @@ test('админ: группы, сводка и пометка «где хран
   await page.goto('/settings')
   const nav = page.getByRole('navigation', { name: 'Разделы настроек' })
   await expect(nav.getByRole('link')).toHaveText(['Тема', 'Уведомления', 'Рабочий день', 'Правила адресов', 'Адреса из Auftrag', 'Координаты точек', 'Адреса без индекса',
-    'Правила импорта', 'Скорость распознавания', 'Точность распознавания', 'Диспетчеры, команда, Webfleet'])
+    'Правила импорта', 'Скорость распознавания', 'Точность распознавания', 'Сотрудники, команда, Webfleet'])
 
   const scopeOf = (name: string | RegExp) => page.getByRole('region', { name }).locator('.settings-scope')
   await expect(scopeOf('Тема')).toHaveText('Этот браузер')
@@ -48,7 +48,7 @@ test('админ: группы, сводка и пометка «где хран
   await nav.getByRole('link', { name: 'Скорость распознавания' }).click()
   await expect(page.getByRole('region', { name: 'Скорость распознавания' })).toBeInViewport()
   await expect(nav.getByRole('link', { name: 'Скорость распознавания' })).toHaveAttribute('aria-current', 'location')
-  await expect(page.locator('#access').getByRole('link', { name: /Диспетчеры/ })).toBeVisible()
+  await expect(page.locator('#access').getByRole('link', { name: /Сотрудники/ })).toBeVisible()
   if (process.env.SETTINGS_SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: 'test-results/settings-admin-light.png', fullPage: true }) }
 })
 
@@ -58,7 +58,7 @@ test('диспетчер не видит админских блоков ни в
   const nav = page.getByRole('navigation', { name: 'Разделы настроек' })
   await expect(nav.getByRole('link')).toHaveText(['Тема', 'Уведомления', 'Рабочий день', 'Правила адресов', 'Адреса из Auftrag', 'Правила импорта', 'Команда, Webfleet'])
   await expect(page.locator('.settings-scope-admin')).toHaveCount(0)
-  await expect(page.locator('#access').getByRole('link', { name: /Диспетчеры/ })).toHaveCount(0)
+  await expect(page.locator('#access').getByRole('link', { name: /Сотрудники/ })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Уведомления' })).toContainText('Вам приходят только ваши машины')
 })
 

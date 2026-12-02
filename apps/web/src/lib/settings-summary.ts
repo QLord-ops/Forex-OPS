@@ -65,6 +65,6 @@ export function settingsNav(admin: boolean): SettingsNavGroup[] {
     { name: 'Адреса', items: [{ id: 'address-rules', label: 'Правила адресов' }, { id: 'own-addresses', label: 'Адреса из Auftrag' },
       ...(admin ? [{ id: 'stop-coordinates', label: 'Координаты точек' }, { id: 'postcode-gaps', label: 'Адреса без индекса' }] : [])] },
     { name: 'Импорт Auftrag', items: [{ id: 'import-rules', label: 'Правила импорта' }, ...(admin ? [{ id: 'import-speed', label: 'Скорость распознавания' }, { id: 'import-accuracy', label: 'Точность распознавания' }] : [])] },
-    { name: 'Доступ и подключения', items: [{ id: 'access', label: admin ? 'Диспетчеры, команда, Webfleet' : 'Команда, Webfleet' }] }
+    { name: 'Доступ и подключения', items: [{ id: 'access', label: admin ? 'Сотрудники, команда, Webfleet' : 'Команда, Webfleet' }] }
   ]
 }
