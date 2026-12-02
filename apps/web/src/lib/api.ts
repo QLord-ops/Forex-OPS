@@ -22,6 +22,7 @@ import type {
 } from '../types/domain'
 
 import { authHeaders, notifySessionExpired } from './auth'
+import type { Department } from './departments'
 const API_BASE = '/api'
 
 /** The saved Auftrag file; the browser opens it with the session cookie. */
@@ -92,6 +93,8 @@ export interface DispatcherAccount {
   onboardingCompletedAt?: string | null
   lines?: Array<{ lineId: string; isPrimary: boolean }>
   role: 'admin' | 'dispatcher'
+  /** Dispatch desk, accounting or IT (owner, 02.12.2026); older answers without it are the dispatch desk. */
+  department?: Department
   active: boolean
   /** Work number of the dispatch desk the driver app calls; never a private one. */
   workPhone?: string | null
@@ -227,8 +230,8 @@ export const teamApi = {
 export const accountsApi = {
   list: () => request<DispatcherAccount[]>('/dispatchers'),
   directory: () => request<Array<{ id: string; displayName: string }>>('/dispatchers/directory'),
-  create: (input: { login: string; displayName: string; role: 'admin' | 'dispatcher'; password: string }) => request<DispatcherAccount>('/dispatchers', json('POST', input)),
-  update: (id: string, input: Partial<Pick<DispatcherAccount, 'displayName' | 'role' | 'active'>> & { workPhone?: string }) => request<DispatcherAccount>(`/dispatchers/${encodeURIComponent(id)}`, json('PATCH', input)),
+  create: (input: { login: string; displayName: string; role: 'admin' | 'dispatcher'; department: Department; password: string }) => request<DispatcherAccount>('/dispatchers', json('POST', input)),
+  update: (id: string, input: Partial<Pick<DispatcherAccount, 'displayName' | 'role' | 'active' | 'department'>> & { workPhone?: string }) => request<DispatcherAccount>(`/dispatchers/${encodeURIComponent(id)}`, json('PATCH', input)),
   resetPassword: (id: string, password: string) => request<{ ok: true }>(`/dispatchers/${encodeURIComponent(id)}/password`, json('POST', { password })),
   ownWorkPhone: () => request<{ personal: boolean; workPhone: string | null }>('/auth/work-phone'),
   setOwnWorkPhone: (workPhone: string) => request<{ personal: boolean; workPhone: string | null }>('/auth/work-phone', json('PUT', { workPhone })),

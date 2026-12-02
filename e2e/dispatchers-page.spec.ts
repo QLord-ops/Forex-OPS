@@ -11,7 +11,8 @@ const accounts = [
   { id: 'd-ben', login: 'ben.h', displayName: 'Ben Hoffmann', role: 'dispatcher', active: true, lastLoginAt: recent, createdAt: '2026-11-01T00:00:00Z', onboardingCompletedAt: '2026-11-02T00:00:00Z',
     lines: [{ lineId: 'dsv', isPrimary: true }] },
   { id: 'd-dmitri', login: 'dmitri.s', displayName: 'Dmitri Sokol', role: 'dispatcher', active: true, lastLoginAt: null, createdAt: '2026-11-01T00:00:00Z', onboardingCompletedAt: null, lines: [] },
-  { id: 'd-erik', login: 'erik.l', displayName: 'Erik Lang', role: 'dispatcher', active: false, lastLoginAt: '2026-11-11T08:25:00Z', createdAt: '2026-11-01T00:00:00Z', onboardingCompletedAt: null, lines: [] }
+  { id: 'd-erik', login: 'erik.l', displayName: 'Erik Lang', role: 'dispatcher', active: false, lastLoginAt: '2026-11-11T08:25:00Z', createdAt: '2026-11-01T00:00:00Z', onboardingCompletedAt: null, lines: [] },
+  { id: 'd-clara', login: 'clara.b', displayName: 'Clara Buch', role: 'admin', department: 'accounting', active: true, lastLoginAt: recent, createdAt: '2026-12-02T00:00:00Z', onboardingCompletedAt: null, lines: [] }
 ]
 const customers = [
   { id: 'c-sn', name: 'Schnellecke', active: true, lines: [{ id: 'nord', name: 'Nord', active: true, sortIndex: 1, vehicleCount: 0, dispatchers: [] }] },
@@ -37,34 +38,44 @@ async function signedIn(page: Page, theme: 'light' | 'dark' = 'light') {
   return { resets, lines }
 }
 
-test('диспетчеры: линии метками, фильтры, сброс пароля под строкой', async ({ page }) => {
+test('сотрудники: линии метками, отделы, фильтры, сброс пароля под строкой', async ({ page }) => {
   const { resets, lines } = await signedIn(page)
   await page.goto('/dispatchers')
-  await expect(page.getByRole('heading', { name: 'Диспетчеры' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Сотрудники' })).toBeVisible()
   // The form waits behind its button.
   await expect(page.getByPlaceholder('anna.b')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Новый диспетчер' }).click()
+  await page.getByRole('button', { name: 'Новый сотрудник' }).click()
   await expect(page.getByPlaceholder('anna.b')).toBeVisible()
   await page.getByRole('button', { name: 'Отмена' }).click()
   await expect(page.getByPlaceholder('anna.b')).toHaveCount(0)
 
   const rows = page.getByRole('table').locator('tbody > tr')
-  await expect(rows).toHaveCount(3)
+  await expect(rows).toHaveCount(4)
+  // Accounting has no lines and no phone for drivers; it is not counted as a dispatcher without lines.
+  const clara = page.getByRole('row', { name: /Clara Buch/ })
+  await expect(clara.getByLabel('Отдел Clara Buch')).toHaveValue('accounting')
+  await expect(clara).toContainText('Не ведёт машины и линии')
+  await expect(clara).not.toContainText('телефон для водителей')
+  await expect(page.getByRole('row', { name: /Ben Hoffmann/ }).getByLabel('Отдел Ben Hoffmann')).toHaveValue('dispatch')
   await expect(page.getByRole('row', { name: /Chef Admin.*это вы/ })).toContainText('Walter (Tesla) · Teslaосновная')
   await expect(page.getByRole('row', { name: /Dmitri Sokol/ })).toContainText('Нет линий — видит только взятые машины')
   await expect(page.getByRole('row', { name: /Dmitri Sokol/ })).toContainText('ещё не входил')
   await expect(page.getByRole('row', { name: /Ben Hoffmann/ })).toContainText(/сегодня, \d\d:\d\d|вчера, \d\d:\d\d/)
 
   const filters = page.getByRole('group', { name: 'Показать' })
+  await filters.getByRole('button', { name: /Бухгалтерия/ }).click()
+  await expect(rows).toHaveCount(1)
+  await filters.getByRole('button', { name: /Диспетчеры/ }).click()
+  await expect(rows).toHaveCount(3)
   await filters.getByRole('button', { name: /Без линий/ }).click()
   await expect(rows).toHaveCount(1)
   await filters.getByRole('button', { name: /Отключённые/ }).click()
   await expect(page.getByRole('row', { name: /Erik Lang/ })).toContainText('11.11, 09:25')
   await expect(page.getByRole('row', { name: /Erik Lang/ }).getByRole('button', { name: 'Включить' })).toBeVisible()
   await filters.getByRole('button', { name: /Активные/ }).click()
-  await page.getByLabel('Найти диспетчера по имени, логину или линии').fill('dsv')
+  await page.getByLabel('Найти сотрудника по имени, логину, отделу или линии').fill('dsv')
   await expect(rows).toHaveCount(1)
-  await page.getByLabel('Найти диспетчера по имени, логину или линии').fill('')
+  await page.getByLabel('Найти сотрудника по имени, логину, отделу или линии').fill('')
 
   // The primary line is optional: it can be taken off again.
   await page.getByRole('button', { name: 'Изменить линии Chef Admin' }).click()

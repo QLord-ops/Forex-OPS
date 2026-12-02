@@ -157,7 +157,7 @@ export function SettingsPage() {
             <p id="settings-group-access" className="settings-group-title">Доступ и подключения</p>
             <div id="access" className="settings-links">
               {admin ? <Link to="/dispatchers" className="settings-card settings-link">
-                <span className="min-w-0 flex-1"><strong>Диспетчеры</strong><span>Личные аккаунты, роли и пароли</span></span>
+                <span className="min-w-0 flex-1"><strong>Сотрудники</strong><span>Аккаунты диспетчеров, бухгалтерии и IT: отделы, роли и пароли</span></span>
                 <ChevronRight className="h-5 w-5" aria-hidden="true" />
               </Link> : null}
               <Link to="/team" className="settings-card settings-link">

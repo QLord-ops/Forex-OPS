@@ -1,6 +1,6 @@
 let csrfToken = ''
 let sessionRole: DispatcherSession['role'] | null = null
-let sessionPerson: { id: string; name: string } | null = null
+let sessionPerson: { id: string; name: string; department: string } | null = null
 let sessionOnboarding: string | null | undefined
 /** When this account finished the guided tour; null = never, undefined = shared login (kept in the browser instead). */
 export const currentOnboardingCompletedAt = () => sessionOnboarding
@@ -18,6 +18,8 @@ export interface DispatcherSession {
   csrfToken?: string
   dispatcherId?: string | null
   displayName?: string | null
+  /** dispatch | accounting | it; null for the shared login. */
+  department?: string | null
   onboardingCompletedAt?: string | null
   /** Personal accounts exist, so the login field is required. */
   accountsEnabled?: boolean
@@ -51,7 +53,7 @@ async function call(path: string, body?: Record<string, string | boolean>): Prom
   }
   csrfToken = result.csrfToken ?? ''
   sessionRole = result.authenticated ? result.role ?? null : null
-  sessionPerson = result.authenticated && result.dispatcherId ? { id: result.dispatcherId, name: result.displayName ?? '' } : null
+  sessionPerson = result.authenticated && result.dispatcherId ? { id: result.dispatcherId, name: result.displayName ?? '', department: result.department ?? 'dispatch' } : null
   sessionOnboarding = sessionPerson ? result.onboardingCompletedAt ?? null : undefined
   return result
 }

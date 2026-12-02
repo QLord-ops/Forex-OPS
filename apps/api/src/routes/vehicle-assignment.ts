@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { writeAuditLog } from '../services/audit-log.js';
 import { coverResolver } from '../services/covers.js';
+import { isDispatchDesk, notDispatchDeskText } from '../services/departments.js';
 
 const body = z.object({
   action: z.enum(['take', 'release', 'handover', 'reassign']),
@@ -50,9 +51,10 @@ export function registerVehicleAssignmentRoutes(app: FastifyInstance, prisma: Pr
       if (!isAdmin) throw fail('Сменить чужого диспетчера может только администратор.', 403);
       target = input.toDispatcherId ?? null;
     }
-    if (target && target !== me) {
-      const colleague = await prisma.dispatcher.findUnique({ where: { id: target }, select: { active: true } });
-      if (!colleague?.active) throw fail('Этот диспетчер не найден или отключён.', 400);
+    if (target) {
+      const person = await prisma.dispatcher.findUnique({ where: { id: target }, select: { active: true, displayName: true, department: true } });
+      if (!person?.active) throw fail('Этот диспетчер не найден или отключён.', 400);
+      if (!isDispatchDesk(person.department)) throw fail(target === me ? 'Машины ведут диспетчеры: аккаунт бухгалтерии или IT машину не берёт.' : notDispatchDeskText(person.displayName, person.department), 400);
     }
 
     const changed = await prisma.vehicle.updateMany({

@@ -17,13 +17,15 @@ export interface DispatcherSession {
   /** Personal account; null for the shared-password sessions of the transition period. */
   dispatcherId: string | null;
   displayName: string | null;
+  /** dispatch | accounting | it; only known for personal accounts. */
+  department?: string | null;
   /** When the guided tour was finished; only known for personal accounts. */
   onboardingCompletedAt?: Date | null;
   /** The password mark the token was made with; tokens from before 24.11.2026 have none and run out within 12 h. */
   passwordMark?: string | null;
 }
 
-export type DispatcherAccount = { id: string; login: string; displayName: string; role: string; passwordHash: string; active: boolean; onboardingCompletedAt?: Date | null };
+export type DispatcherAccount = { id: string; login: string; displayName: string; role: string; department?: string | null; passwordHash: string; active: boolean; onboardingCompletedAt?: Date | null };
 type AccountStore = {
   findUnique(args: { where: { login: string } | { id: string } }): Promise<DispatcherAccount | null>;
   count(args: { where: { active: boolean } }): Promise<number>;
@@ -144,7 +146,7 @@ export function registerDispatcherAuth(app: FastifyInstance, prisma: QuotaStore,
     const account = await accountById(found.dispatcherId);
     if (!account || !account.active || account.role !== found.role) return null;
     if (found.passwordMark && found.passwordMark !== passwordMark(account.passwordHash)) return null;
-    return { ...found, displayName: account.displayName, onboardingCompletedAt: account.onboardingCompletedAt ?? null };
+    return { ...found, displayName: account.displayName, department: account.department ?? 'dispatch', onboardingCompletedAt: account.onboardingCompletedAt ?? null };
   };
   const cookie = (token: string, maxAge: number) => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${process.env.NODE_ENV === 'production' || process.env.VERCEL ? '; Secure' : ''}`;
 
@@ -190,7 +192,7 @@ export function registerDispatcherAuth(app: FastifyInstance, prisma: QuotaStore,
     const current = await resolve(session(request));
     reply.header('Cache-Control', 'no-store');
     return current
-      ? { authenticated: true, role: current.role, csrfToken: csrf(current.token), expiresAt: new Date(current.expiresAt).toISOString(), dispatcherId: current.dispatcherId, displayName: current.displayName, onboardingCompletedAt: current.onboardingCompletedAt?.toISOString() ?? null }
+      ? { authenticated: true, role: current.role, csrfToken: csrf(current.token), expiresAt: new Date(current.expiresAt).toISOString(), dispatcherId: current.dispatcherId, displayName: current.displayName, department: current.department ?? null, onboardingCompletedAt: current.onboardingCompletedAt?.toISOString() ?? null }
       : { authenticated: false, accountsEnabled: await anyAccounts() };
   });
   app.post('/auth/login', { bodyLimit: 4096 }, async (request, reply) => {
@@ -230,7 +232,7 @@ export function registerDispatcherAuth(app: FastifyInstance, prisma: QuotaStore,
     const token = `${payload}.${sign(payload)}`;
     if (account) await accounts?.update({ where: { id: account.id }, data: { lastLoginAt: new Date(now()) } });
     reply.header('Set-Cookie', cookie(token, length / 1000));
-    return { authenticated: true, role, csrfToken: csrf(token), expiresAt: new Date(expiresAt).toISOString(), dispatcherId: account?.id ?? null, displayName: account?.displayName ?? null, onboardingCompletedAt: account?.onboardingCompletedAt?.toISOString() ?? null };
+    return { authenticated: true, role, csrfToken: csrf(token), expiresAt: new Date(expiresAt).toISOString(), dispatcherId: account?.id ?? null, displayName: account?.displayName ?? null, department: account ? account.department ?? 'dispatch' : null, onboardingCompletedAt: account?.onboardingCompletedAt?.toISOString() ?? null };
   });
   app.post('/auth/logout', async (request, reply) => {
     const sessionId = request.dispatcherSession?.sessionId;

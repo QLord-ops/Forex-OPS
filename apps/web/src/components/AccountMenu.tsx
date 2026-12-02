@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { accountsApi } from '../lib/api'
 import { usePopover } from '../hooks/usePopover'
 import { currentDispatcher, currentDispatcherRole } from '../lib/auth'
+import { departmentLabel, isDispatchDesk } from '../lib/departments'
 import { ONBOARDING_EVENT } from '../lib/onboarding-steps'
 import { AlertToggle } from './AlertToggle'
 import { DispatcherLogout } from './AuthGate'
@@ -28,13 +29,13 @@ export function AccountMenu() {
       <span className="account-menu-avatar" aria-hidden="true">{initials}</span>
     </button>
     {menu.open ? <div className="popover-menu popover-menu-side account-menu-popover" aria-label="Меню диспетчера">
-      <p className="account-menu-who"><strong>{name}</strong><span>{role === 'admin' ? 'администратор' : 'диспетчер'}{person ? '' : ' · общий вход'}</span></p>
+      <p className="account-menu-who"><strong>{name}</strong><span>{person && !isDispatchDesk(person.department) ? `${departmentLabel(person.department)} · ` : ''}{role === 'admin' ? 'администратор' : 'диспетчер'}{person ? '' : ' · общий вход'}</span></p>
       <ThemeToggle className="account-menu-item" />
       <AlertToggle className="account-menu-item" />
       <button type="button" className="account-menu-item" onClick={() => { menu.close(); window.dispatchEvent(new CustomEvent('ops:assistant-context', { detail: { open: true } })) }}><Bot className="h-5 w-5" aria-hidden="true" /><span>ИИ-диспетчер</span></button>
       <button type="button" className="account-menu-item" onClick={() => { menu.close(); window.dispatchEvent(new CustomEvent(ONBOARDING_EVENT, { detail: { start: 0 } })) }}><GraduationCap className="h-5 w-5" aria-hidden="true" /><span>Обучение</span></button>
       <Link to="/help" className="account-menu-item" onClick={menu.close}><CircleHelp className="h-5 w-5" aria-hidden="true" /><span>Справка</span></Link>
-      {person ? <button type="button" className="account-menu-item" onClick={() => { menu.close(); setPhoneOpen(true) }}><Phone className="h-5 w-5" aria-hidden="true" /><span>Телефон для водителей</span></button> : null}
+      {person && isDispatchDesk(person.department) ? <button type="button" className="account-menu-item" onClick={() => { menu.close(); setPhoneOpen(true) }}><Phone className="h-5 w-5" aria-hidden="true" /><span>Телефон для водителей</span></button> : null}
       {person ? <button type="button" className="account-menu-item" onClick={() => { menu.close(); setPasswordOpen(true) }}><KeyRound className="h-5 w-5" aria-hidden="true" /><span>Сменить пароль</span></button> : null}
       <DispatcherLogout className="account-menu-item account-menu-logout" />
     </div> : null}

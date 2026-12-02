@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { writeAuditLog, type AuditActor } from './audit-log.js';
+import { isDispatchDesk, notDispatchDeskText } from './departments.js';
 import { mergeProfile, OEM_TOUR_REMARKS_TEMPLATE, parseProfile, SCHNELLECKE_PROFILE, type CustomerCategory, type CustomerProfile } from './customer-profile.js';
 import { calibrate, fieldOutcomes } from './field-confidence.js';
 import { pickDraft } from './import-learning.js';
@@ -232,8 +233,10 @@ export class CustomerService {
 
   /** The lines a dispatcher works on; at most one primary line, which sets the default customer of an import. The primary line is optional (owner, 18.11). */
   async setDispatcherLines(dispatcherId: string, lineIds: string[], primaryLineId: string | null, actor?: AuditActor) {
-    if (!await this.db.dispatcher.findUnique({ where: { id: dispatcherId }, select: { id: true } })) throw new CustomerError('Диспетчер не найден.', 404);
+    const person = await this.db.dispatcher.findUnique({ where: { id: dispatcherId }, select: { displayName: true, department: true } });
+    if (!person) throw new CustomerError('Диспетчер не найден.', 404);
     const unique = [...new Set(lineIds)];
+    if (unique.length && !isDispatchDesk(person.department)) throw new CustomerError(notDispatchDeskText(person.displayName, person.department));
     const found = await this.db.customerLine.count({ where: { id: { in: unique } } });
     if (found !== unique.length) throw new CustomerError('Одна из линий не найдена.', 404);
     if (primaryLineId && !unique.includes(primaryLineId)) throw new CustomerError('Основная линия должна быть среди выбранных.');
