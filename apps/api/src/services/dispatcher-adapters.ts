@@ -57,6 +57,8 @@ export function snapshotRouting(provider: RoutingProvider | null, entries: Routi
   }
   return {
     geocode: address => call('geocode', [address]) as ReturnType<RoutingProvider['geocode']>,
+    // The town of a printed postcode is part of every address lookup (owner, 02.12.2026).
+    geocodePostcode: code => call('geocodePostcode', [code]) as ReturnType<NonNullable<RoutingProvider['geocodePostcode']>>,
     calculateRoute: (from, to, options) => call('calculateRoute', [from, to, options]) as ReturnType<RoutingProvider['calculateRoute']>,
     calculateMultiStopRoute: (stops, options) => call('calculateMultiStopRoute', [stops, options]) as ReturnType<RoutingProvider['calculateMultiStopRoute']>
   };

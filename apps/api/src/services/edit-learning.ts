@@ -1,4 +1,5 @@
 import { distanceMeters } from './webfleet.js';
+import { postcodeOf } from './postcodes.js';
 
 /**
  * A dispatcher who fixes a stop of a saved tour (a wrong Petershagen, the plant gate instead of the postal address) teaches
@@ -20,7 +21,7 @@ export function lessonsFromEdits(before: SavedStop[], after: EditedStop[]): Site
     const saved = edited.id ? before.find((stop) => stop.id === edited.id) : undefined;
     if (!saved || edited.latitude === undefined || edited.longitude === undefined) continue;
     const label = [saved.company, saved.city].filter(Boolean).join(' ').trim();
-    const postalCode = edited.address.match(/\b\d{5}\b/)?.[0] ?? null;
+    const postalCode = postcodeOf(edited.address, edited.city);
     const street = edited.address.split(',')[0]?.trim() || null;
     if (!label || !postalCode || !street || !/\d/.test(street) || street.includes(postalCode)) continue;
     const readAgain = fold(edited.address) !== fold(saved.address);

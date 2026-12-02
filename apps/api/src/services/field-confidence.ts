@@ -1,4 +1,5 @@
 import { normalizeRouteText } from './pdf-order-import.js';
+import { postcodeOf } from './postcodes.js';
 
 export const STOP_FIELDS = ['type', 'company', 'address', 'city', 'time', 'loadingMeters', 'references'] as const;
 export const ORDER_FIELDS = ['orderNumber', 'vehicle', 'trailer'] as const;
@@ -11,7 +12,7 @@ export type ReasonCode =
   | 'AI_UNSURE' | 'NO_EVIDENCE' | 'MISSING'
   | 'ADDRESS_NO_HOUSE_NUMBER' | 'ADDRESS_NO_POSTCODE' | 'DATE_INVALID' | 'DATE_PAST'
   | 'ADDRESS_RULE' | 'DEPARTMENT' | 'ALIAS_APPLIED' | 'PLACEHOLDER' | 'FROM_OTHER_STOP_NOTE'
-  | 'TOUR_REMARKS_MATCH' | 'WARNING' | 'OFTEN_CORRECTED' | 'NOT_IN_DOCUMENT';
+  | 'TOUR_REMARKS_MATCH' | 'WARNING' | 'OFTEN_CORRECTED' | 'NOT_IN_DOCUMENT' | 'POSTCODE_FOUND';
 
 export type FieldScore = { score: number; level: FieldLevel; reasons: ReasonCode[]; evidence: string | null };
 /** What the model said about one field: its own certainty and the shortest quote that shows the value. */
@@ -52,7 +53,8 @@ export type ScoringContext = {
 };
 
 // Notes that explain rather than doubt: a date-only stop is planned at 06:00 on purpose.
-const INFORMATIVE_WARNINGS = new Set(['DATE_ONLY']);
+// The warehouse address the admin keeps in the customer's line is as good as printed.
+const INFORMATIVE_WARNINGS = new Set(['DATE_ONLY', 'DEPARTMENT_ADDRESS_FROM_PROFILE']);
 
 class Scorer {
   score: number;
@@ -93,10 +95,11 @@ function stopValue(stop: StopLike, field: StopField): string | null {
   }
 }
 
-/** "Rudolf-Diesel-Straße 2, 14974 Ludwigsfelde": street with a number, a postcode (DE 5 digits, AT/HU 4, PL 00-000). */
+/** "Rudolf-Diesel-Straße 2, 14974 Ludwigsfelde": a street with a number and a German postcode. «38239 Salzgitter» has no house. */
 export function addressShape(address: string): { houseNumber: boolean; postcode: boolean } {
   const street = address.split(',')[0] ?? '';
-  return { houseNumber: /\d/.test(street) && /\p{L}/u.test(street), postcode: /\b\d{4,5}\b|\b\d{2}-\d{3}\b/.test(address) };
+  const townLine = /^\s*(?:D\s*[-–]?\s*)?\d{5}\s/i.test(street);
+  return { houseNumber: !townLine && /\d/.test(street) && /\p{L}/u.test(street), postcode: postcodeOf(address) !== null };
 }
 
 const LOCAL = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/;
@@ -113,11 +116,7 @@ function scoreStopField(stop: StopLike, field: StopField, index: number, draft: 
   if (context.ai && field !== 'type' && !supported(value, [ai?.evidence, stop.sourceExcerpt, field === 'company' || field === 'city' ? draft.tourRemarks : null])) {
     scorer.cap(LEVEL_CHECK, 'NO_EVIDENCE');
   }
-  if (field === 'address') {
-    const shape = addressShape(value);
-    if (!shape.houseNumber) scorer.cap(0.5, 'ADDRESS_NO_HOUSE_NUMBER');
-    else if (!shape.postcode) scorer.cap(0.7, 'ADDRESS_NO_POSTCODE');
-  }
+  if (field === 'address' && !addressShape(value).houseNumber) scorer.cap(0.5, 'ADDRESS_NO_HOUSE_NUMBER');
   if (field === 'time') {
     const match = LOCAL.exec(value);
     const valid = match && Number(match[2]) < 24 && Number(match[3]) < 60 && !Number.isNaN(Date.parse(`${match[1]}T00:00:00Z`));
@@ -136,6 +135,10 @@ function scoreStopField(stop: StopLike, field: StopField, index: number, draft: 
   if ((field === 'type' || field === 'company') && stop.provenance === 'TOUR_REMARKS') scorer.raise(0.1, 'TOUR_REMARKS_MATCH');
 
   if (draft.warnings.some((warning) => warning.stopIndex === index && warning.field === field && !INFORMATIVE_WARNINGS.has(warning.code))) scorer.cap(LEVEL_CHECK, 'WARNING');
+  // Every address carries a postcode (owner, 02.12.2026): none is red whatever vouched for the place; one OPS found
+  // itself is yellow until the dispatcher has seen it.
+  if (field === 'address' && !addressShape(value).postcode) scorer.cap(0.4, 'ADDRESS_NO_POSTCODE');
+  if (field === 'address' && draft.warnings.some((warning) => warning.stopIndex === index && warning.code === 'POSTCODE_FOUND')) scorer.cap(0.7, 'POSTCODE_FOUND');
   // An address the document does not print was made up: red, whatever the model said about it.
   if (field === 'address' && draft.warnings.some((warning) => warning.stopIndex === index && warning.code === 'ADDRESS_NOT_IN_DOCUMENT')) scorer.cap(0.4, 'NOT_IN_DOCUMENT');
 

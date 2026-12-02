@@ -17,11 +17,18 @@ export interface PlaceSearch {
 
 export type StructuredAddress = { street: string; houseNumber?: string | null; postalCode?: string | null; city?: string | null };
 
+/** Which postcodes a street or a town has, from the official register. Null means the register did not answer. */
+export interface PostcodeRegister {
+  streetPostcodes(street: string, town: string): Promise<string[] | null>;
+  townPostcodes(town: string): Promise<string[] | null>;
+}
+
 type Fetch = typeof fetch;
 const TIMEOUT_MS = 5_000;
+type RegisterRow = { name?: string; postalCode?: string; postalcode?: string; locality?: string };
 
 /** Official German postcodes and streets (openplzapi.org, free, no key). Any failure means "not checked", never an alarm. */
-export class OpenPlzChecker implements AddressChecker {
+export class OpenPlzChecker implements AddressChecker, PostcodeRegister {
   private readonly cache = new Map<string, Promise<unknown>>();
   private readonly baseUrl: string;
 
@@ -50,6 +57,33 @@ export class OpenPlzChecker implements AddressChecker {
         }
       }
       return { status: "OK", cities };
+    } catch {
+      return null;
+    }
+  }
+
+  /** The postcodes of a street in a town, asked without a postcode: «Industriestraße» in Salzgitter. */
+  async streetPostcodes(street: string, town: string): Promise<string[] | null> {
+    const stem = streetStem(street).replace(/[-\s]+$/, "");
+    if (stem.length < 3 || !town.trim()) return [];
+    try {
+      const rows = await this.get<RegisterRow[]>("de/Streets", { name: literal(stem.slice(0, 40)), locality: literal(town.trim()), pageSize: "50" });
+      const wanted = streetKey(street);
+      return codesOf(inTown(rows.filter((row) => {
+        const key = streetKey(row.name ?? "");
+        return Boolean(key) && (key.startsWith(wanted) || wanted.startsWith(key));
+      }), (row) => row.locality, town));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Every postcode of a town: one for «Bovenden», many for «Salzgitter». */
+  async townPostcodes(town: string): Promise<string[] | null> {
+    if (!town.trim()) return [];
+    try {
+      const rows = await this.get<RegisterRow[]>("de/Localities", { name: literal(town.trim()), pageSize: "50" });
+      return codesOf(inTown(rows, (row) => row.name, town));
     } catch {
       return null;
     }
@@ -219,6 +253,23 @@ function streetStem(street: string): string {
 
 function streetKey(street: string): string {
   return normalize(street.replace(/(straße|strasse|str\.?)(?=\s|$|-)/giu, "str"));
+}
+
+/** The register reads its parameters as regular expressions: a dot or a bracket in a name is meant literally. */
+function literal(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Rows of exactly this town; «Frankfurt» may stand for «Frankfurt am Main» only when no town is called just that. */
+function inTown(rows: RegisterRow[], nameOf: (row: RegisterRow) => string | undefined, town: string): RegisterRow[] {
+  const wanted = normalize(town);
+  const exact = rows.filter((row) => normalize(nameOf(row) ?? "") === wanted);
+  if (exact.length) return exact;
+  return rows.filter((row) => { const name = normalize(nameOf(row) ?? ""); return Boolean(name && wanted) && (name.startsWith(`${wanted} `) || wanted.startsWith(`${name} `)); });
+}
+
+function codesOf(rows: RegisterRow[]): string[] {
+  return [...new Set(rows.map((row) => row.postalCode ?? row.postalcode ?? "").filter((code) => /^\d{5}$/.test(code)))].sort();
 }
 
 function sameTown(a: string, b: string): boolean {

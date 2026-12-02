@@ -11,6 +11,7 @@ import { extractPdfText, hasTextLayer, pagesAsText } from "./pdf-text.js";
 import { BUILT_IN_RULES } from "./address-rules.js";
 import { decodeCityCode, looksLikeCityCode } from "./route-decoding.js";
 import { streetKey } from "./termin-groups.js";
+import { sameTownName } from "./postcodes.js";
 
 // The reading runs as a background job, so the model may take minutes; this only stops a request that will never answer.
 export const DEFAULT_TIMEOUT_MS = 240_000;
@@ -233,6 +234,8 @@ export interface PdfImportedStopDraft {
   aliasApplied?: boolean;
   /** Unloading and loading at one plant: this stop is served at the place, and under the Termin, of the stop before it. */
   samePlaceAsPrevious?: boolean;
+  /** «87» of «87 Wolfertschwenden» in the Tourbemerkung: the first digits of a postcode the Auftrag does not print in full. */
+  postalPrefix?: string | null;
 }
 
 export interface PdfImportedOrderDraft {
@@ -339,7 +342,9 @@ export type ImportProfile = CustomerProfile["import"];
 /** What the import knows about customers; services/customers.ts builds it, services/customer-resolver.ts reads the answer. */
 export type ImportCustomerContext = {
   /** The customer the dispatcher picked: its profile shapes the prompt and the checks. */
-  selected: { id: string; key: string; name: string; profile: ImportProfile; departments: string[] } | null;
+  selected: { id: string; key: string; name: string; profile: ImportProfile; departments: string[];
+    /** Warehouses of the customer's lines with the address the admin entered; never part of the prompt. */
+    warehouses?: Array<{ company: string | null; address: string; city: string | null }> } | null;
   /** Every active customer as a short card, so the model can say whose Auftrag it is. */
   cards: Array<{ id: string; key: string; name: string; aliases: string[]; carrierNames: string[] }>;
 };
@@ -709,7 +714,8 @@ export function finishModelAnswer(answer: unknown, context: {
             address: draft.departmentAddress,
             city: draft.departmentCity,
             sourcePage: draft.departmentSourcePage,
-            carrierAddress: draft.carrierAddress
+            carrierAddress: draft.carrierAddress,
+            warehouses: context.customer?.selected?.warehouses ?? []
           }, learned)
         : mergeSamePlaceRows(orderedStops.map((stop) => withLearnedStopType(stop, learned)));
       const dateNotes: PdfImportWarning[] = [];
@@ -852,7 +858,7 @@ type TourRemarkStop = {
   postalPrefix?: string | null;
 };
 type TourRemarkPart = { label: string; references: string[]; cargo: string | null; postalPrefix?: string | null };
-type ReconciledStop = ParsedStop & { provenance?: StopProvenance; aliasApplied?: boolean; samePlaceAsPrevious?: boolean };
+type ReconciledStop = ParsedStop & { provenance?: StopProvenance; aliasApplied?: boolean; samePlaceAsPrevious?: boolean; postalPrefix?: string };
 type DepartmentDetails = {
   company: string | null;
   address: string | null;
@@ -860,6 +866,8 @@ type DepartmentDetails = {
   sourcePage: number | null;
   /** The transport company's own address: never the warehouse. */
   carrierAddress?: string | null;
+  /** The customer's warehouses as the admin entered them in its lines. */
+  warehouses?: Array<{ company: string | null; address: string; city: string | null }>;
 };
 
 // Loading side and unloading side: "A für B", "A --> B", "A -> B", "A → B", "A nach B".
@@ -1043,6 +1051,17 @@ function reconcileStopsWithTourRemarks(
       const candidate = found && (foreign(found.address) || !/\d/.test(found.address ?? "")) ? { ...found, address: "" } : found;
       if (own.address || candidate?.address) {
         return { ...withTourRemarkDetails(departmentLoadStop(routeStop, sequence + 1, own, candidate), routeStop), provenance: "DEPARTMENT" as const };
+      }
+      // No street in the Auftrag, but the customer's line knows its warehouse in that town (owner, 02.12.2026).
+      const kept = town ? department.warehouses?.find((item) => sameTownName(item.city, town) && /\d/.test(item.address)) : undefined;
+      if (kept && town) {
+        warnings.push({
+          code: "DEPARTMENT_ADDRESS_FROM_PROFILE", stopIndex: sequence, field: "address",
+          message: `У Abteilung ${town} в Auftrag нет улицы — взят адрес склада из профиля заказчика: ${kept.address}.`,
+          ...(department.sourcePage ?? tourRemarksSourcePage ? { page: department.sourcePage ?? tourRemarksSourcePage ?? undefined } : {})
+        });
+        const address = sameTownName(kept.address.split(",").at(-1)?.replace(/\b\d{5}\b/, ""), town) ? kept.address : `${kept.address}, ${town}`;
+        return { ...withTourRemarkDetails(departmentLoadStop(routeStop, sequence + 1, { ...own, company: own.company ?? kept.company, address }, candidate), routeStop), provenance: "DEPARTMENT" as const };
       }
       if (town && own.company) {
         // No street of its own: the warehouse is looked up as the company in its town, and the dispatcher is told.
@@ -1462,7 +1481,7 @@ function shortLabel(routeStop: TourRemarkStop): string {
   return routeStop.cityHint && routeStop.label.endsWith(routeStop.cityHint) ? routeStop.label.slice(0, -routeStop.cityHint.length).trim() || routeStop.label : routeStop.label;
 }
 
-function placeholderStop(routeStop: TourRemarkStop, sequence: number, sourcePage: number | null, learned: LearnedImportRules = BUILT_IN_IMPORT_RULES): ParsedStop {
+function placeholderStop(routeStop: TourRemarkStop, sequence: number, sourcePage: number | null, learned: LearnedImportRules = BUILT_IN_IMPORT_RULES): ParsedStop & { postalPrefix?: string } {
   // "Seifert Bremen" → company "Seifert", city Bremen; the address is completed from the address rules or by the dispatcher.
   const shortName = shortLabel(routeStop);
   // "87 Wolfertschwenden" names a town by its postcode area, not a company.
@@ -1471,7 +1490,8 @@ function placeholderStop(routeStop: TourRemarkStop, sequence: number, sourcePage
     sequence,
     type: routeStop.type,
     company: companyName,
-    address: routeStop.cityHint || routeStop.label,
+    // «38239 Salzgitter» keeps its postcode; «87 Wolfertschwenden» keeps its first digits for the postcode search.
+    address: [routeStop.postalPrefix?.length === 5 ? routeStop.postalPrefix : null, routeStop.cityHint || routeStop.label].filter(Boolean).join(" "),
     city: routeStop.cityHint || null,
     appointmentLocal: null,
     appointmentWindowStartLocal: null,
@@ -1482,7 +1502,8 @@ function placeholderStop(routeStop: TourRemarkStop, sequence: number, sourcePage
     instructions: null,
     sourcePage,
     sourceExcerpt: routeStop.label,
-    confidence: 0.4
+    confidence: 0.4,
+    ...(routeStop.postalPrefix && routeStop.postalPrefix.length < 5 ? { postalPrefix: routeStop.postalPrefix } : {})
   };
 }
 
@@ -1732,7 +1753,7 @@ function isCityOnlyAddress(address: string | null, city: string | null): boolean
   if (!address) return true;
   const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   if (city && normalize(address) === normalize(city)) return true;
-  return /^\s*(?:[A-Z]{1,3}\s*)?\d{4,5}\s+[\p{L}.' -]+(?:,\s*[\p{L} ]+)?\s*$/iu.test(address);
+  return /^\s*(?:[A-Z]{1,3}\s*[-–]?\s*)?\d{4,5}\s+[\p{L}.' -]+(?:,\s*[\p{L} ]+)?\s*$/iu.test(address);
 }
 
 export function inferCityFromAddress(address: string | null): string | null {
