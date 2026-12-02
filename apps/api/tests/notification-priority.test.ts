@@ -149,6 +149,18 @@ describe('reading the information block at once', () => {
     await db.notification.deleteMany();
   });
 
+  it('sends the whole number of the truck with every notification: «B WY 8242» is not «B» (02.12.2026)', async () => {
+    const service = new NotificationService(asAppDatabase(db), new TourService(asAppDatabase(db), new MockRoutingProvider()));
+    await db.notification.deleteMany();
+    const truck = await db.vehicle.create({ data: { vehicleNumber: 'B WY 8242' } });
+    await service.publish({ dedupKey: 'dwell-wy', vehicleId: truck.id, type: 'LONG_DWELL', message: 'Грузовик B WY 8242: стоянка в München превысила 60 минут.', payload: {} });
+    await service.publish({ dedupKey: 'gone', vehicleId: 'no-such-truck', type: 'AUTO_ARRIVAL', message: 'x', payload: {} });
+    const list = await service.list(now);
+    expect(list.find((item) => item.vehicleId === truck.id)).toMatchObject({ vehicleNumber: 'B WY 8242' });
+    expect(list.find((item) => item.vehicleId === 'no-such-truck')).toMatchObject({ vehicleNumber: null });
+    await db.notification.deleteMany();
+  });
+
   it('validates the ids of «Прочитать все» before touching data', async () => {
     const app = await buildApp({ auth: { disabled: true } });
     try {

@@ -10,7 +10,7 @@ const jam = (index: number, leadId: string, stackSize: number) => ({
   payloadJson: '{}', priority: 'RISK', urgent: false, resolved: false, resolvedReason: null, leadId, stackSize
 })
 
-test('на одну машину — одна карточка: старые свёрнуты, «Прочитано» закрывает всю стопку, решение остаётся сверху', async ({ page }) => {
+test('на одну машину — одна карточка: старые свёрнуты, «Понятно» закрывает всю стопку, решение остаётся сверху', async ({ page }) => {
   let closed: string[] = []
   let withDecision = false
   await page.route('**/api/**', async (route) => {
@@ -41,7 +41,7 @@ test('на одну машину — одна карточка: старые с�
   await decisions.getByRole('button', { name: 'Подробности и все кнопки' }).click()
   await decisions.locator('summary').click()
   await expect(decisions.locator('.decision-card-nested')).toHaveCount(19)
-  await decisions.getByRole('button', { name: 'Прочитано · все 20' }).click()
+  await decisions.getByRole('button', { name: 'Понятно · все 20' }).click()
   await expect.poll(() => closed.length).toBe(20)
   await expect(page.getByRole('region', { name: 'Требует решения' })).toHaveCount(0)
 

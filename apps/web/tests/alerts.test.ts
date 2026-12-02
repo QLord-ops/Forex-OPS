@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { alertHeading, cardLink, flashOf, pickNewAlerts, planAlerts, titleWithCount, withoutVehicle } from '../src/lib/alerts'
+import { alertHeading, cardLink, flashOf, markFresh, pickNewAlerts, planAlerts, titleWithCount, withoutVehicle } from '../src/lib/alerts'
 import { currentStopOf, followingTours, tourCancellable } from '../src/lib/tours'
 import type { Tour } from '../src/types/domain'
 
@@ -74,10 +74,25 @@ describe('termin label', () => {
 
 describe('the line over the map', () => {
   it('drops the truck from the title: it stands in the badge', () => {
+    // «B WY 8242» is one number with its spaces (02.12.2026): the badge showed «B» and the line «WY 8242: стоянка…».
+    expect(withoutVehicle('Грузовик B WY 8242: стоянка в München превысила 60 минут.', 'B WY 8242')).toBe('Стоянка в München превысила 60 минут.')
+    expect(withoutVehicle('Webfleet: LKW 997 прибыла на загрузку', '997')).toBe('Webfleet: LKW 997 прибыла на загрузку')
+    expect(withoutVehicle('LKW 231 прибыла на выгрузку', 'GÖ-FX 231')).toBe('Прибыла на выгрузку')
     expect(withoutVehicle('LKW 231 прибыла на выгрузку')).toBe('Прибыла на выгрузку')
     expect(withoutVehicle('Грузовик GÖFX322: задержка из-за трафика 67 мин')).toBe('Задержка из-за трафика 67 мин')
     expect(withoutVehicle('LKW 231: точка перенесена на ворота завода')).toBe('Точка перенесена на ворота завода')
     expect(withoutVehicle('Машина прибыла на загрузку')).toBe('Машина прибыла на загрузку')
     expect(withoutVehicle('Termin на проверку')).toBe('Termin на проверку')
+  })
+})
+
+describe('what just rang stands first for 30 s', () => {
+  it('counts each notification from its own ring and drops the ones whose time ran out', () => {
+    const one = markFresh({}, [note('a')], 1_000)
+    expect(one).toEqual({ a: 31_000 })
+    const two = markFresh(one, [note('b')], 20_000)
+    expect(two).toEqual({ a: 31_000, b: 50_000 })
+    expect(markFresh(two, [], 31_000)).toEqual({ b: 50_000 })
+    expect(markFresh(two, [], 50_000)).toEqual({})
   })
 })

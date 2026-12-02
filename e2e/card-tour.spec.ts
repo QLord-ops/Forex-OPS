@@ -119,12 +119,14 @@ test('уведомление в фоне: окно Windows, звук и счёт
   expect(viewport.width - (box.x + box.width)).toBeLessThan(40)
 })
 
-test('на главной уведомление приходит под кнопками «Адрес / Маршрут / Auftrag», а не поверх них (26.11)', async ({ page }) => {
+test('на главной новое уведомление встаёт первой строкой в «Требует решения», а не отдельным окном поверх неё (02.12)', async ({ page }) => {
+  await page.clock.install()
   await page.addInitScript(() => {
     Object.assign(window, { Notification: class { static permission = 'granted'; static requestPermission = async () => 'granted'; close() { /* nothing to close */ } } })
     localStorage.setItem('ops-work-hours', JSON.stringify({ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' }))
   })
-  let notifications: Array<Record<string, unknown>> = []
+  const dwell = { id: 'n0', vehicleId: 'veh-wy', vehicleNumber: 'B WY 8242', stopId: null, type: 'LONG_DWELL', priority: 'RISK', message: 'Грузовик B WY 8242: стоянка в München превысила 60 минут.', createdAt: new Date().toISOString() }
+  let notifications: Array<Record<string, unknown>> = [dwell]
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '')
     if (path === '/auth/session') return json(route, { authenticated: true, role: 'dispatcher', csrfToken: 'e2e' })
@@ -138,20 +140,30 @@ test('на главной уведомление приходит под кно�
   await firstPoll
   const bar = page.locator('.map-action-bar')
   await expect(bar).toBeVisible()
+  const panel = page.getByRole('region', { name: 'Требует решения' })
+  // The whole number in the badge, the rest of the message on the line.
+  await expect(panel.getByRole('group', { name: 'Важно' })).toContainText('B WY 8242')
+  await expect(panel.getByRole('group', { name: 'Важно' })).toContainText('Стоянка в München')
 
-  // Over the map only «Для сведения» comes up as a line; decisions live in «Требует решения».
-  notifications = [{ id: 'n1', vehicleId: vehicle.id, stopId: 's1', type: 'AUTO_ARRIVAL', priority: 'INFO', message: 'Webfleet: LKW 997 прибыла на загрузку, Zwickau', createdAt: new Date().toISOString() }]
+  // A new piece of information rings: it stands first in the panel, no second box covers the panel's heading.
+  notifications = [dwell, { id: 'n1', vehicleId: vehicle.id, vehicleNumber: '997', stopId: 's1', type: 'AUTO_ARRIVAL', priority: 'INFO', message: 'Webfleet: LKW 997 прибыла на загрузку, Zwickau', createdAt: new Date().toISOString() }]
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  const toast = page.locator('.operations-toast')
-  await expect(toast).toContainText('прибыла на загрузку')
-  const below = async () => { const b = (await bar.boundingBox())!; const t = (await toast.boundingBox())!; return t.y >= b.y + b.height }
-  await expect.poll(below).toBe(true)
+  const fresh = panel.getByRole('group', { name: 'Новое' })
+  await expect(fresh).toContainText('прибыла на загрузку')
+  await expect(page.locator('.operations-toast')).toHaveCount(0)
+  expect(await panel.locator('.decision-group').first().getAttribute('aria-label')).toBe('Новое')
 
-  // With the Auftrag panel open the line moves beside it and does not cover the drop zone.
+  // With the Auftrag window open the panel steps to its left instead of hiding under it.
   await bar.getByRole('button', { name: 'Auftrag' }).click()
-  const panel = page.locator('.map-action-dock .map-action-body')
-  await expect(panel).toBeVisible()
-  await expect.poll(async () => { const p = (await panel.boundingBox())!; const t = (await toast.boundingBox())!; return t.x + t.width <= p.x }).toBe(true)
+  const window = page.locator('.map-action-dock .map-action-body')
+  await expect(window).toBeVisible()
+  await expect.poll(async () => { const w = (await window.boundingBox())!; const p = (await panel.boundingBox())!; return p.x + p.width <= w.x }).toBe(true)
+
+  // After 30 s the information leaves the panel for the bell; the risk stays.
+  await page.clock.fastForward(31_000)
+  await expect(fresh).toHaveCount(0)
+  await expect(panel).not.toContainText('прибыла на загрузку')
+  await expect(panel.getByRole('group', { name: 'Важно' })).toContainText('B WY 8242')
 })
 
 test('тур в ожидании: «Изменить» открывает тот же редактор прямо в карточке, без перехода на другую страницу (26.11)', async ({ page }) => {

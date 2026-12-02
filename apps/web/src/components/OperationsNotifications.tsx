@@ -3,7 +3,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { autoEventOf, departureOf, useNotifications } from '../context/notifications'
-import { alertPermission, answerRequired, withoutVehicle, bannerDismissed, dismissBanner, needsAttention, nightItems, requestAlertPermission, type AlertNotification, type AlertPermission } from '../lib/alerts'
+import { answerRequired, withoutVehicle, needsAttention, nightItems, type AlertNotification } from '../lib/alerts'
 import { pendingToDocument } from '../lib/appointments'
 import { formatDurationMinutes, formatTime } from '../lib/format'
 import { toastPlace } from '../lib/toast-place'
@@ -11,6 +11,7 @@ import { terminText } from '../lib/tours'
 import type { Stop } from '../types/domain'
 import { AppointmentReview } from './AppointmentReview'
 import { useIsPhone } from '../hooks/useIsPhone'
+import { usePermissionPrompt, type PermissionPromptState } from '../hooks/usePermissionPrompt'
 
 type Tone = 'late' | 'termin' | 'arrival' | 'ok' | 'info'
 
@@ -38,7 +39,8 @@ function useDecision(item: AlertNotification, stop: Stop | null | undefined, nes
   let detail: string | null = null
   let short: string | null = null
   let sub: string | null = null
-  let actions: DecisionAction[] = [{ label: 'Прочитано', run: () => void state.resolve(item, 'ack') }]
+  // One word for «I have seen it» everywhere (owner, 02.12.2026): the row over the map and the toast said it differently.
+  let actions: DecisionAction[] = [{ label: 'Понятно', run: () => void state.resolve(item, 'ack') }]
   if (departure) {
     const load = departure.stopType === 'LOAD'
     tone = 'late'; Icon = LogOut
@@ -138,8 +140,8 @@ function useDecision(item: AlertNotification, stop: Stop | null | undefined, nes
   }
 
   if (closes > 1) actions = actions.map((action) => action.label === 'Понятно' || action.label === 'Прочитано' ? { ...action, label: `${action.label} · все ${closes}` } : action)
-  const badge = vehicle ?? candidate?.vehicleNumber ?? /Грузовик\s+([^\s:,]+)/u.exec(item.message)?.[1] ?? null
-  const line = rowLine(short ?? withoutVehicle(title), sub ?? (detail && detail !== title ? detail : null))
+  const badge = item.vehicleNumber?.trim() || vehicle || candidate?.vehicleNumber || /Грузовик\s+([^\s:,]+)/u.exec(item.message)?.[1] || null
+  const line = rowLine(short ?? withoutVehicle(title, item.vehicleNumber), sub ?? (detail && detail !== title ? detail : null))
   const more = stack.length ? `ещё ${stack.length} по этой машине${waiting ? `, ждут ответа: ${waiting}` : ''}` : null
   // A notice without its own colour takes the colour of its group: a decision is red, a risk amber.
   const rowTone: Tone | 'risk' = tone !== 'info' || item.resolved ? tone : item.priority === 'ACTION' ? 'late' : item.priority === 'RISK' ? 'risk' : 'info'
@@ -228,11 +230,13 @@ function rowLine(short: string, sub: string | null) {
  * waits folded in «Для сведения» with one «Прочитать все». Over the map (`rows`) only decisions and risks come up,
  * one line each; «Для сведения» is counted on the bell.
  */
-export function DecisionGroups({ items, stopOf, onSelect, openLink = false, extraOf, rows = false }: { items: AlertNotification[]; stopOf?: (item: AlertNotification) => Stop | null | undefined; onSelect?: (vehicleId: string) => void; openLink?: boolean; extraOf?: (item: AlertNotification) => ReactNode; rows?: boolean }) {
+export function DecisionGroups({ items, stopOf, onSelect, openLink = false, extraOf, rows = false, fresh = [] }: { items: AlertNotification[]; stopOf?: (item: AlertNotification) => Stop | null | undefined; onSelect?: (vehicleId: string) => void; openLink?: boolean; extraOf?: (item: AlertNotification) => ReactNode; rows?: boolean; fresh?: AlertNotification[] }) {
   const state = useNotifications()
-  const actions = items.filter((item) => needsAttention(item) && item.priority !== 'RISK')
-  const risks = items.filter((item) => needsAttention(item) && item.priority === 'RISK')
-  const info = rows ? [] : items.filter((item) => !needsAttention(item))
+  // What just rang stands first, whatever its group (owner, 02.12.2026); after 30 s it goes back to its group or to the bell.
+  const isNew = new Set(fresh.map((item) => item.id))
+  const actions = items.filter((item) => needsAttention(item) && item.priority !== 'RISK' && !isNew.has(item.id))
+  const risks = items.filter((item) => needsAttention(item) && item.priority === 'RISK' && !isNew.has(item.id))
+  const info = rows ? [] : items.filter((item) => !needsAttention(item) && !isNew.has(item.id))
   const night = nightItems(items, state.workHours)
   const nightDecisions = night.filter((item) => needsAttention(item) && item.priority !== 'RISK').length
   const card = (item: AlertNotification) => rows
@@ -242,6 +246,10 @@ export function DecisionGroups({ items, stopOf, onSelect, openLink = false, extr
     if (window.confirm(`Отметить прочитанными ${info.length} уведомл. «Для сведения»? Требующие решения останутся.`)) void state.acknowledgeAll(info)
   }
   return <div className="decision-groups">
+    {fresh.length ? <div className="decision-group decision-group-new" role="group" aria-label="Новое">
+      <h3 className="decision-group-title decision-group-fresh">Новое<span>{fresh.length}</span></h3>
+      <div className="decision-list">{fresh.map(card)}</div>
+    </div> : null}
     {night.length ? <p className="decision-night" role="status">За ночь: {night.length}{nightDecisions ? ` · требуют решения: ${nightDecisions}` : ''}</p> : null}
     {actions.length ? <div className="decision-group" role="group" aria-label="Нужно решение">
       <h3 className="decision-group-title decision-group-action">Нужно решение<span>{actions.length}</span></h3>
@@ -273,12 +281,25 @@ function restStopType(payloadJson?: string | null) {
   try { return (JSON.parse(payloadJson ?? '{}') as { stopType?: string }).stopType ?? null } catch { return null }
 }
 
-/** Off the dashboard the oldest open question shows as a toast; on the dashboard it lives in «Требует решения». */
+export function PermissionPrompt({ prompt, className }: { prompt: PermissionPromptState; className?: string }) {
+  return <div className={className}>
+    <h2 id="operations-permission-heading" className="font-semibold">Включите уведомления, чтобы не пропустить прибытие</h2>
+    <p className="my-2 text-sm text-slate-600">Со звуком и окном Windows поверх других программ, пока вкладка OPS открыта.</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="primary-button" onClick={prompt.enable}>Включить</button>
+      <button type="button" className="secondary-button" onClick={prompt.later}>Не сейчас</button>
+    </div>
+  </div>
+}
+
+/**
+ * Off the dashboard the oldest open question and new information show as a toast. On the dashboard everything stands
+ * in «Требует решения» (owner, 02.12.2026: a second box over it covered its heading).
+ */
 export function OperationsNotifications() {
   const state = useNotifications()
   const location = useLocation()
-  const [permission, setPermission] = useState<AlertPermission>(alertPermission)
-  const [banner, setBanner] = useState(() => !bannerDismissed())
+  const prompt = usePermissionPrompt()
   const onDashboard = location.pathname === '/'
   // On a phone the «Решения» tab with its badge already says it; on «Решения» the card is on the page.
   const phone = useIsPhone()
@@ -288,20 +309,13 @@ export function OperationsNotifications() {
     <AppointmentReview document={pendingToDocument(state.termin)} fingerprint={state.termin.fingerprint} match={state.termin.match} pendingId={state.termin.id} fileName="Ожидающий Termin"
       onApplied={() => void state.closeTermin(true)} onSaved={() => void state.closeTermin(false)} onSkip={() => void state.closeTermin(false)} />
   </div>
+  if (onDashboard && !phone) return null
   const current = quiet ? undefined : state.open.find(needsAttention)
-  // New information comes up on the dashboard too: over the map only decisions and risks have a place.
   const flash = phone ? null : state.flash
-  const askPermission = permission === 'default' && banner
+  const askPermission = prompt.show
   if (!current && !flash && !askPermission) return null
   return <ToastFrame labelledBy={current ? `decision-${current.id}` : flash ? `decision-${flash.id}` : 'operations-permission-heading'}>
-    {askPermission ? <div className={current ? 'operations-toast-permission operations-toast-permission-split' : 'operations-toast-permission'}>
-      <h2 id="operations-permission-heading" className="font-semibold">Включите уведомления, чтобы не пропустить прибытие</h2>
-      <p className="my-2 text-sm text-slate-600">Со звуком и окном Windows поверх других программ, пока вкладка OPS открыта.</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="primary-button" onClick={() => void requestAlertPermission().then(setPermission)}>Включить</button>
-        <button type="button" className="secondary-button" onClick={() => { dismissBanner(); setBanner(false) }}>Не сейчас</button>
-      </div>
-    </div> : null}
+    {askPermission ? <PermissionPrompt prompt={prompt} className={current ? 'operations-toast-permission operations-toast-permission-split' : 'operations-toast-permission'} /> : null}
     {current ? <DecisionRow item={current} openLink /> : null}
     {flash && flash.id !== current?.id ? <div className="operations-toast-flash">
       <DecisionRow item={flash} openLink />

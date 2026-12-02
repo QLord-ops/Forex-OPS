@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useNavigate } from 'react-router-dom'
 
 import { usePolling } from '../hooks/usePolling'
-import { closableWith, flashOf, isLead, needsAttention, planAlerts, playAlertSound, readDeferred, readSeen, showSummaryAlert, showSystemAlert, stackOf as stackIn, titleWithCount, writeDeferred, writeSeen, type AlertNotification } from '../lib/alerts'
+import { closableWith, flashOf, isLead, markFresh, needsAttention, planAlerts, playAlertSound, readDeferred, readSeen, showSummaryAlert, showSystemAlert, stackOf as stackIn, titleWithCount, writeDeferred, writeSeen, type AlertNotification } from '../lib/alerts'
 import { readWorkHours, WORK_HOURS_EVENT, type WorkHours } from '../lib/work-hours'
 import { onServiceWorkerOpen } from '../lib/pwa'
 import { syncPushWorkHours } from '../lib/push'
@@ -48,6 +48,8 @@ interface NotificationsState {
   /** New information that just rang, shown on the right for a short while. */
   flash: AlertNotification | null
   dismissFlash: () => void
+  /** What rang in the last 30 s: first in «Требует решения» on the dashboard, under «Новое». */
+  fresh: AlertNotification[]
 }
 
 const Context = createContext<NotificationsState | null>(null)
@@ -98,6 +100,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const leads = useMemo(() => items.filter(isLead), [items])
   const loaded = notifications.data !== null
   const [flashId, setFlashId] = useState<string | null>(null)
+  const [freshUntil, setFreshUntil] = useState<Record<string, number>>({})
   useEffect(() => {
     if (!loaded) return
     document.title = titleWithCount(leads.filter(needsAttention).length)
@@ -116,7 +119,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
     const next = flashOf(plan.ring)
     if (next) setFlashId(next.id)
+    if (plan.ring.length) setFreshUntil((current) => markFresh(current, plan.ring, Date.now()))
   }, [items, leads, loaded, navigate])
+  useEffect(() => {
+    const ends = Object.values(freshUntil)
+    if (!ends.length) return
+    const timer = window.setTimeout(() => setFreshUntil((current) => markFresh(current, [], Date.now())), Math.max(0, Math.min(...ends) - Date.now()) + 50)
+    return () => window.clearTimeout(timer)
+  }, [freshUntil])
   useEffect(() => () => { document.title = titleWithCount(0) }, [])
   useEffect(() => {
     if (!flashId) return
@@ -129,6 +139,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   const pending = useMemo(() => (Array.isArray(pendingPoll.data?.items) ? pendingPoll.data.items : []), [pendingPoll.data])
   const open = useMemo(() => leads.filter((item) => !hidden.includes(item.id)), [hidden, leads])
+  const fresh = useMemo(() => items.filter((item) => item.id in freshUntil && !hidden.includes(item.id)), [freshUntil, hidden, items])
   const stackOf = useCallback((item: AlertNotification) => stackIn(items, item), [items])
 
   const run = useCallback(async (item: AlertNotification, work: () => Promise<void>) => {
@@ -248,8 +259,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const pendingOf = useCallback((item: AlertNotification) => pending.find((entry) => entry.id === pendingIdOf(item)) ?? null, [pending])
 
   const value = useMemo<NotificationsState>(() => ({
-    items, open, stackOf, workHours, acknowledgeAll, pending, busyId, errors, termin: termin?.item ?? null, hide, answerDeparture, resolve, reviewTermin, acceptTermin, closeTermin, pendingOf, flash, dismissFlash
-  }), [acceptTermin, acknowledgeAll, answerDeparture, busyId, closeTermin, dismissFlash, errors, flash, hide, items, open, pending, pendingOf, resolve, reviewTermin, stackOf, termin, workHours])
+    items, open, stackOf, workHours, acknowledgeAll, pending, busyId, errors, termin: termin?.item ?? null, hide, answerDeparture, resolve, reviewTermin, acceptTermin, closeTermin, pendingOf, flash, dismissFlash, fresh
+  }), [acceptTermin, acknowledgeAll, answerDeparture, busyId, closeTermin, dismissFlash, errors, flash, fresh, hide, items, open, pending, pendingOf, resolve, reviewTermin, stackOf, termin, workHours])
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 
