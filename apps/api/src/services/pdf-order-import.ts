@@ -7,11 +7,11 @@ import { OEM_TOUR_REMARKS_TEMPLATE, SCHNELLECKE_PROFILE, type CustomerProfile } 
 import type { AiField, OrderField, StopField, StopProvenance } from "./field-confidence.js";
 
 export { mentionsZuladung } from "./zuladung.js";
-import { extractPdfText, hasTextLayer, pagesAsText } from "./pdf-text.js";
+import { extractPdfText, hasTextLayer, pagesAsText, type PdfText } from "./pdf-text.js";
 import { BUILT_IN_RULES } from "./address-rules.js";
 import { decodeCityCode, looksLikeCityCode } from "./route-decoding.js";
 import { streetKey } from "./termin-groups.js";
-import { sameTownName } from "./postcodes.js";
+import { postcodeOf as printedPostcode, sameTownName, withPostcode } from "./postcodes.js";
 
 // The reading runs as a background job, so the model may take minutes; this only stops a request that will never answer.
 export const DEFAULT_TIMEOUT_MS = 240_000;
@@ -103,6 +103,13 @@ const appointmentRule = (carriers: string[]) =>
   "stopType: UNLOAD when the slip is for unloading or incoming goods (Entladung, Warenanlieferung), LOAD when only for loading; if both Entladung and Beladung (empties, Leergut) appear, stopType is UNLOAD and positions list them. references: every identifier with its printed label, e.g. Fahrt-ID, Borderonummer, Leergut-Auftrags-Nr, Leergut-Abholavisierungs-Nr, Relation, ZF-Code; never a phone number. positions: short lines like 'A36 Entladung 4 LE'. Never copy a driver phone number anywhere.";
 
 
+/** A long DSV table has more than twelve rows: up to this many stops are read, more are cut with a warning. */
+const MAX_STOPS = 25;
+// An Auftrag answer is a few thousand tokens; this stops a runaway answer from taking minutes.
+const MAX_OUTPUT_TOKENS = 8000;
+const BUSY_RETRY_PAUSE_MS = 1500;
+const POSTCODE_RULE = "postalCode: the 5-digit German postcode printed for that stop's own place anywhere in the document (its address block, its table row, or the digits before its town in Tourbemerkung), digits only; null when none is printed for it; never infer one. Begin address with the street and house number; the company name belongs in company. ";
+
 /** A text the model may write longer than asked: the reading is kept, the text is cut. */
 const clipped = (max: number) => z.string().transform((value) => value.trim().slice(0, max));
 
@@ -112,6 +119,8 @@ const stopSchema = z.object({
   company: z.string().trim().max(500).nullable().default(null),
   address: z.string().trim().min(1).max(2000).nullable(),
   city: z.string().trim().max(300).nullable().default(null),
+  // The postcode the document prints for this place, wherever it prints it (owner, 02.12.2026); kept only as 5 digits.
+  postalCode: z.string().nullable().default(null).transform((value) => printedPostcode(value)),
   appointmentLocal: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
@@ -167,7 +176,7 @@ const draftSchema = z.object({
   carrierAddress: z.string().trim().max(500).nullable().default(null),
   tourRemarks: z.string().trim().max(1500).nullable().default(null),
   tourRemarksSourcePage: z.number().int().positive().nullable().default(null),
-  stops: z.array(stopSchema).min(1).max(12),
+  stops: z.array(stopSchema).min(1).max(MAX_STOPS),
   warnings: z.array(warningSchema).default([]).transform((list) => list.slice(0, 8))
 });
 
@@ -423,6 +432,8 @@ export interface PdfOrderImportOptions {
   model?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** The pause before OpenAI is asked again after a 429 or 5xx (tests make it short). */
+  retryPauseMs?: number;
   /** Today, for completing dates printed without a year (tests pin it). */
   now?: Date;
   learned?: LearnedImportRules | null;
@@ -450,8 +461,8 @@ function systemMessage(layout: "PDF" | "IMAGE", customer?: ImportCustomerContext
   const step = routeSourceStep(profile);
   const departments = customer?.selected?.departments ?? [];
   const rules = layout === "PDF"
-    ? `${appointmentRule(profile.carrierNames)} For an ORDER: read every page of the PDF. ${step.first} ${tourRemarksRouteRule(profile, departments)} Record its exact relevant text in tourRemarks and page in tourRemarksSourcePage. Independently copy the complete Abteilung block into departmentCompany, departmentAddress, departmentCity and departmentSourcePage, because vorladen may refer to it. ${DEPARTMENT_ADDRESS_RULE} SECOND find those same locations and named destinations in tables or address blocks elsewhere in the PDF and copy the complete printed postal address, including street, house number, postcode and city when visible. Match by place/company/reference; never replace a printed street with city-only geocoding and never infer an unprinted street. ${step.missing} For each stop extract references from its row, nearby text, right-hand unloading notes, or Tourbemerkung only when attribution is supported; otherwise retain ambiguous text in tourRemarks and warn. Extract loadingMeters specifically from the LM column (German Lademeter), NOT adjacent RM or LMJ columns; use an explicitly labeled LDM value only when no LM column value is available and warn if values conflict. Read LKW and Trailer/Kennzeichen above Abteilung: vehicleNumber is the printed internal LKW identifier if present, vehiclePlate the truck registration, trailerPlate the trailer registration. Never treat Fahrer/SZM MEGA as a driver's identity. ${aiDateRules()} Include a brief sourceExcerpt and sourcePage for each stop. Return city separately when visible or unambiguous. ${WARNING_TARGET_RULE} Missing fields must be null; add Russian warnings for uncertain or conflicting data. Never invent facts.`
-    : `${appointmentRule(profile.carrierNames)} For an ORDER: read this screenshot. It may be an Auftrag, a photographed order, or an Excel/table screenshot. ${step.first.replace("FIRST locate and read Tourbemerkung", "If Tourbemerkung is visible, use it FIRST")} ${tourRemarksRouteRule(profile, departments)} Independently copy a visible Abteilung block into departmentCompany, departmentAddress and departmentCity; departmentSourcePage is null for an image. ${DEPARTMENT_ADDRESS_RULE} Then match every named stop to its full printed street address in the table; otherwise use the visible stop table. ${aiDateRules()} Read truck and trailer plates when visible. Never invent an unprinted street. Put a short supporting text in sourceExcerpt; set sourcePage and tourRemarksSourcePage to null. ${WARNING_TARGET_RULE} Missing optional metadata is null and unclear fields receive Russian warnings.`;
+    ? `${appointmentRule(profile.carrierNames)} For an ORDER: read every page of the PDF. ${step.first} ${tourRemarksRouteRule(profile, departments)} Record its exact relevant text in tourRemarks and page in tourRemarksSourcePage. Independently copy the complete Abteilung block into departmentCompany, departmentAddress, departmentCity and departmentSourcePage, because vorladen may refer to it. ${DEPARTMENT_ADDRESS_RULE} SECOND find those same locations and named destinations in tables or address blocks elsewhere in the PDF and copy the complete printed postal address, including street, house number, postcode and city when visible. Match by place/company/reference; never replace a printed street with city-only geocoding and never infer an unprinted street. ${step.missing} For each stop extract references from its row, nearby text, right-hand unloading notes, or Tourbemerkung only when attribution is supported; otherwise retain ambiguous text in tourRemarks and warn. Extract loadingMeters specifically from the LM column (German Lademeter), NOT adjacent RM or LMJ columns; use an explicitly labeled LDM value only when no LM column value is available and warn if values conflict. Read LKW and Trailer/Kennzeichen above Abteilung: vehicleNumber is the printed internal LKW identifier if present, vehiclePlate the truck registration, trailerPlate the trailer registration. Never treat Fahrer/SZM MEGA as a driver's identity. ${aiDateRules()} Include a brief sourceExcerpt and sourcePage for each stop. Return city separately when visible or unambiguous. ${POSTCODE_RULE} ${WARNING_TARGET_RULE} Missing fields must be null; add Russian warnings for uncertain or conflicting data. Never invent facts.`
+    : `${appointmentRule(profile.carrierNames)} For an ORDER: read this screenshot. It may be an Auftrag, a photographed order, or an Excel/table screenshot. ${step.first.replace("FIRST locate and read Tourbemerkung", "If Tourbemerkung is visible, use it FIRST")} ${tourRemarksRouteRule(profile, departments)} Independently copy a visible Abteilung block into departmentCompany, departmentAddress and departmentCity; departmentSourcePage is null for an image. ${DEPARTMENT_ADDRESS_RULE} Then match every named stop to its full printed street address in the table (${POSTCODE_RULE.trim()}); otherwise use the visible stop table. ${aiDateRules()} Read truck and trailer plates when visible. Never invent an unprinted street. Put a short supporting text in sourceExcerpt; set sourcePage and tourRemarksSourcePage to null. ${WARNING_TARGET_RULE} Missing optional metadata is null and unclear fields receive Russian warnings.`;
   return `${layout === "PDF" ? PDF_SYSTEM : IMAGE_SYSTEM}\n\n${rules} ${BREVITY_RULE} ${CONTEXT_RULE}`;
 }
 
@@ -505,7 +516,7 @@ export async function importPdfPreview(
   const extractStarted = Date.now();
   const text = options.pdfText === undefined ? await extractPdfText(buffer) : options.pdfText;
   const textual = hasTextLayer(text);
-  const slip = textual && isTerminSlipText(text);
+  const slip = textual && (isTerminSlipText(text) || needsPageLayout(text));
   const file = {
     type: "input_file",
     filename: sanitizeFilename(filename, ".pdf"),
@@ -534,11 +545,93 @@ export async function importPdfPreview(
     : fromPages;
 }
 
+const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+type RawStop = Record<string, unknown>;
+type RawDraft = { stops?: unknown; warnings?: unknown };
+
+/**
+ * The model's answer with the values the checks below would refuse taken out one by one, each with a warning on its
+ * stop: an unreadable time, a window without its end, LM beyond 100, a reference too long. Before, one such value made
+ * the whole Auftrag unreadable (422). A stored answer passes the same way, so an old reading opens again too.
+ */
+export function sanitizeModelAnswer(answer: unknown): unknown {
+  const root = answer as { drafts?: unknown } | null;
+  if (!root || typeof root !== "object" || !Array.isArray(root.drafts)) return answer;
+  return { ...root, drafts: (root.drafts as RawDraft[]).map((draft) => {
+    if (!draft || typeof draft !== "object" || !Array.isArray(draft.stops)) return draft;
+    const notes: Array<{ code: string; message: string; sourcePage: null; stopSequence: number | null; field: string | null }> = [];
+    const note = (stopSequence: number | null, field: string | null, message: string) => notes.push({ code: "VALUE_DROPPED", message, sourcePage: null, stopSequence, field });
+    let stops = (draft.stops as RawStop[]).filter((stop) => stop && typeof stop === "object");
+    if (stops.length > MAX_STOPS) {
+      notes.push({ code: "STOPS_TRUNCATED", message: `В Auftrag больше ${MAX_STOPS} точек — прочитаны первые ${MAX_STOPS}, остальные добавьте вручную.`, sourcePage: null, stopSequence: null, field: null });
+      stops = stops.slice(0, MAX_STOPS);
+    }
+    const cleaned = stops.map((raw, index) => {
+      const stop = { ...raw };
+      const sequence = Number.isInteger(stop.sequence) && (stop.sequence as number) > 0 ? stop.sequence as number : index + 1;
+      stop.sequence = sequence;
+      if (typeof stop.address === "string" && !stop.address.trim()) stop.address = null;
+      for (const key of ["appointmentLocal", "appointmentWindowStartLocal", "appointmentWindowEndLocal"]) {
+        const value = stop[key];
+        if (value === null || value === undefined) continue;
+        if (typeof value !== "string" || !LOCAL_DATE_TIME.test(value) || !isValidLocalDateTime(value)) {
+          note(sequence, "time", `Точка ${sequence}: время «${String(value).slice(0, 40)}» не читается — убрано, проверьте Termin.`);
+          stop[key] = null;
+        }
+      }
+      const start = stop.appointmentWindowStartLocal ?? null, end = stop.appointmentWindowEndLocal ?? null;
+      if ((start === null) !== (end === null) || (typeof start === "string" && typeof end === "string" && start > end)) {
+        note(sequence, "time", `Точка ${sequence}: окно времени ${start === null || end === null ? "без начала или конца" : "заканчивается раньше начала"} — убрано, проверьте Termin.`);
+        stop.appointmentWindowStartLocal = null;
+        stop.appointmentWindowEndLocal = null;
+      }
+      if (stop.appointmentDateLocal !== null && stop.appointmentDateLocal !== undefined && (typeof stop.appointmentDateLocal !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(stop.appointmentDateLocal))) stop.appointmentDateLocal = null;
+      if (stop.loadingMeters !== null && stop.loadingMeters !== undefined && (typeof stop.loadingMeters !== "number" || !Number.isFinite(stop.loadingMeters) || stop.loadingMeters < 0 || stop.loadingMeters > 100)) {
+        note(sequence, "loadingMeters", `Точка ${sequence}: LM «${String(stop.loadingMeters).slice(0, 20)}» не похож на погрузочные метры — убрано.`);
+        stop.loadingMeters = null;
+      }
+      if (Array.isArray(stop.referenceNumbers)) {
+        stop.referenceNumbers = stop.referenceNumbers.flatMap((item) => typeof item === "string" && item.trim() ? [item.trim().slice(0, 80)] : []).slice(0, 12);
+      }
+      return stop;
+    });
+    const warnings = Array.isArray(draft.warnings) ? draft.warnings : [];
+    // Ahead of the model's own warnings: the list is cut at eight.
+    return { ...draft, stops: cleaned, warnings: [...notes, ...warnings] };
+  }) };
+}
+
+/** A postcode the model gave in its own field and not in the address goes into the address, before the town. */
+function withPrintedPostcodes(parsed: z.infer<typeof responseSchema>) {
+  return { ...parsed, drafts: parsed.drafts.map((draft) => ({ ...draft, stops: draft.stops.map(({ postalCode, ...stop }): ParsedStop => {
+    const place = stop.address ?? stop.city;
+    if (!postalCode || !place || printedPostcode(stop.address, stop.city)) return stop;
+    return { ...stop, address: withPostcode(place, postalCode, stop.city) };
+  }) })) };
+}
+
 /** An Auftrag without a single stop that names a company, an address or a town: nothing of the document was understood. */
 export function nothingRead(preview: Pick<DocumentImportPreview, "documentKind" | "drafts">): boolean {
   if (preview.documentKind === "APPOINTMENT") return false;
   return preview.drafts.every((draft) => draft.stops.every((stop) => !stop.company?.trim() && !stop.address?.trim() && !stop.city?.trim()));
 }
+
+/**
+ * Text loses the layout where it matters for addresses: two address blocks side by side end up interleaved line by line
+ * (two postcodes on one line), and a scanned page among text pages has no text at all. Such a short PDF goes to the
+ * model as its pages too, with the text alongside for the exact characters.
+ */
+export function needsPageLayout(text: PdfText): boolean {
+  if (text.pages.length > 3) return false;
+  const scanned = text.pages.length > 1 && text.pages.some((page) => page.replace(/\s+/g, "").length < 40);
+  // «08451 Crimmitschau   74076 Heilbronn»: two postcodes, each before its town; «03762 12345 Fax» is a phone number.
+  const sideBySide = text.pages.some((page) => page.split("\n").some((line) =>
+    new Set([...line.replace(/\bD\s*[-–]?\s*(?=\d{5}\b)/gi, "").matchAll(/\b(\d{5})\s+(\p{Lu}\p{Ll}{2,})/gu)]
+      .filter((match) => !NOT_A_TOWN.has(match[2]!.toLowerCase())).map((match) => match[1])).size >= 2));
+  return scanned || sideBySide;
+}
+
+const NOT_A_TOWN = new Set(["fax", "tel", "telefon", "mobil", "handy", "mail", "email", "datum", "seite", "uhr", "stück", "stk", "kg", "gewicht", "lademeter"]);
 
 // An mRoad Deckblatt is a web form printed to PDF: as text its values drift away from their labels (Von 12:00 and
 // Bis 12:30 land on different lines) and the ticked boxes vanish. A slip is one page, so its page goes along.
@@ -591,7 +684,7 @@ async function importVisualOrderPreview(input: {
 
   const model = importModel(options);
   const system = systemMessage(layout, options.customer);
-  const ask = (settings: ModelSettings) => fetchImpl("https://api.openai.com/v1/responses", {
+  const ask = (settings: ModelSettings, maxOutputTokens = MAX_OUTPUT_TOKENS) => fetchImpl("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -605,8 +698,7 @@ async function importVisualOrderPreview(input: {
       ...(settings.tier ? { service_tier: settings.tier } : {}),
       // Readings with the same rules reach the same cache, so the rules are paid and read once.
       ...(settings.cache ? { prompt_cache_key: `ops-auftrag-${shortHash(system)}`, ...(importCacheRetention() ? { prompt_cache_retention: importCacheRetention() } : {}) } : {}),
-      // An Auftrag answer is a few thousand tokens; this stops a runaway answer from taking minutes.
-      max_output_tokens: 8000,
+      max_output_tokens: maxOutputTokens,
       store: false,
       input: [
         {
@@ -639,13 +731,20 @@ async function importVisualOrderPreview(input: {
     const modelStarted = Date.now();
     let settings: ModelSettings = { effort: importReasoningEffort(), tier: importServiceTier(), cache: true };
     let settingsRejected = false;
-    const read = async (): Promise<{ payload: unknown; answer: unknown } | { broken: ModelAnswerFault }> => {
-      let response = await ask(settings);
+    let busyRetried = false;
+    const read = async (maxOutputTokens = MAX_OUTPUT_TOKENS): Promise<{ payload: unknown; answer: unknown } | { broken: ModelAnswerFault }> => {
+      let response = await ask(settings, maxOutputTokens);
       // A model that does not know a speed or cache setting answers 400: such a setting must never cost the dispatcher the reading.
       if (response.status === 400 && !settingsRejected) {
         settingsRejected = true;
         settings = { effort: DEFAULT_REASONING_EFFORT, tier: null, cache: false };
-        response = await ask(settings);
+        response = await ask(settings, maxOutputTokens);
+      }
+      // A busy or failing OpenAI (429, 5xx) is asked once more after a short pause before the reading is given up.
+      if ((response.status === 429 || response.status >= 500) && !busyRetried) {
+        busyRetried = true;
+        await new Promise((resolve) => setTimeout(resolve, options.retryPauseMs ?? BUSY_RETRY_PAUSE_MS));
+        response = await ask(settings, maxOutputTokens);
       }
       if (!response.ok) throw new Error(`Запрос OpenAI завершился ошибкой HTTP ${response.status}.`);
       const payload = (await response.json()) as unknown;
@@ -656,7 +755,8 @@ async function importVisualOrderPreview(input: {
     // 12 830 lines in 17 000 characters). The same file reads fine the next time, so it is asked once more at once.
     let first = await read();
     const retried = "broken" in first ? first.broken : null;
-    if ("broken" in first) first = await read();
+    // An answer cut off by the token limit gets twice the room the second time: a long Auftrag ran out the same way twice.
+    if ("broken" in first) first = await read(first.broken === "INCOMPLETE" ? MAX_OUTPUT_TOKENS * 2 : MAX_OUTPUT_TOKENS);
     if ("broken" in first) throw new ModelAnswerError();
     const { payload, answer } = first;
     const modelDone = Date.now();
@@ -697,7 +797,7 @@ export function finishModelAnswer(answer: unknown, context: {
   const profile = importProfileOf(context.customer);
   const learned = withBuiltInImportRules({ ...context.learned, warehouseWords: profile.warehouseWords });
   const dateOnly = profile.dateOnlyMeansPlannedStart ? "planned" as const : "window" as const;
-  const parsed = responseSchema.parse(answer);
+  const parsed = withPrintedPostcodes(responseSchema.parse(sanitizeModelAnswer(answer)));
   const appointment = parsed.documentKind === "APPOINTMENT" && parsed.appointment ? toAppointmentDocument(parsed.appointment) : null;
   return {
     source: "OPENAI",
@@ -844,7 +944,7 @@ function toAppointmentDocument(raw: z.infer<typeof appointmentSchema>): Appointm
   };
 }
 
-type ParsedStop = z.infer<typeof stopSchema>;
+type ParsedStop = Omit<z.infer<typeof stopSchema>, "postalCode">;
 type TourRemarkStop = {
   type: "LOAD" | "UNLOAD";
   label: string;
@@ -1668,17 +1768,18 @@ function responseJsonSchema(): Record<string, unknown> {
             stops: {
               type: "array",
               minItems: 1,
-              maxItems: 12,
+              maxItems: MAX_STOPS,
               items: {
                 type: "object",
                 additionalProperties: false,
-                required: ["sequence", "type", "company", "address", "city", "appointmentLocal", "appointmentWindowStartLocal", "appointmentWindowEndLocal", "appointmentDateLocal", "loadingMeters", "referenceNumbers", "instructions", "sourcePage", "sourceExcerpt", "confidence"],
+                required: ["sequence", "type", "company", "address", "city", "postalCode", "appointmentLocal", "appointmentWindowStartLocal", "appointmentWindowEndLocal", "appointmentDateLocal", "loadingMeters", "referenceNumbers", "instructions", "sourcePage", "sourceExcerpt", "confidence"],
                 properties: {
                   sequence: { type: "integer", minimum: 1 },
                   type: { type: "string", enum: ["LOAD", "UNLOAD"] },
                   company: { type: ["string", "null"], maxLength: 500 },
                   address: { type: ["string", "null"], minLength: 1, maxLength: 500 },
                   city: { type: ["string", "null"], maxLength: 300 },
+                  postalCode: { type: ["string", "null"], maxLength: 10 },
                   appointmentLocal: {
                     type: ["string", "null"],
                     pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
