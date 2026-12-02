@@ -400,6 +400,8 @@ model Dispatcher {
   login String @unique
   displayName String
   role String @default("dispatcher")
+  /// Where the person works: dispatch | accounting | it. Only the dispatch desk takes trucks, lines and covers (owner, 02.12).
+  department String @default("dispatch")
   passwordHash String
   active Boolean @default(true)
   lastLoginAt DateTime?

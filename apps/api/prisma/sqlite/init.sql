@@ -3,6 +3,7 @@ CREATE TABLE "Dispatcher" (
     "login" TEXT NOT NULL,
     "displayName" TEXT NOT NULL,
     "role" TEXT NOT NULL DEFAULT 'dispatcher',
+    "department" TEXT NOT NULL DEFAULT 'dispatch',
     "passwordHash" TEXT NOT NULL,
     "active" BOOLEAN NOT NULL DEFAULT true,
     "lastLoginAt" DATETIME,
