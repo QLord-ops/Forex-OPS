@@ -381,8 +381,17 @@ export const api = {
   fixStopCoordinates: (stopIds: string[]) =>
     jobResult<{ fixed: StopCoordinateIssue[]; skipped: Array<{ vehicleNumber: string; stopIds: string[]; reason: string }> }>('/maintenance/stop-coordinates/fix', { method: 'POST', body: JSON.stringify({ stopIds }), headers: { 'Content-Type': 'application/json' } }),
   checkPostcodeGaps: () => jobResult<PostcodeGap[]>('/maintenance/postcodes', { method: 'GET' }),
+  importAccuracy: () => request<ImportAccuracySummary>('/imports/accuracy'),
   fillPostcodes: (items: Array<{ kind: PostcodeGap['kind']; id: string; postalCode: string }>) =>
     jobResult<{ filled: number; skipped: Array<{ id: string; reason: string }> }>('/maintenance/postcodes/fill', { method: 'POST', body: JSON.stringify({ items }), headers: { 'Content-Type': 'application/json' } })
+}
+
+/** What the dispatchers changed in the readings before saving them (owner, 02.12.2026). */
+export interface ImportAccuracySummary {
+  documents: number; withoutEdits: number
+  fields: Array<{ field: string; shown: number; changed: number }>
+  postcodes: { foundByOps: number; changedByDispatcher: number; addedByDispatcher: number }
+  customers: Array<{ name: string; documents: number; edited: number }>
 }
 
 /** An address saved without its postcode, with the one OPS proposes (owner, 02.12.2026). */

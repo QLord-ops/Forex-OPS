@@ -35,6 +35,7 @@ import { OperationsService, SYSTEM_WEBFLEET_ACTOR } from "./services/operations.
 import { ReplanningService, replanStopsSchema } from "./services/replanning.js";
 import { StopCoordinatesService } from "./services/stop-coordinates.js";
 import { PostcodeBackfill } from "./services/postcode-backfill.js";
+import { importAccuracy } from "./services/import-accuracy.js";
 import { PrismaTrafficQuotaStore, TomTomRoutingProvider, TrafficRoutingService } from './services/traffic-routing.js';
 import { TrafficOperationsService } from './services/traffic-operations.js';
 import { RouteDeviationService } from './services/route-deviation.js';
@@ -1010,6 +1011,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
     });
     return answerImportJob(job, reply);
   });
+  // What the dispatchers changed in the readings before saving them: the admin's card «Точность распознавания».
+  app.get('/imports/accuracy', { preHandler: requireDispatcherRoles('admin') }, async () => importAccuracy(prisma));
   // Addresses saved before every address had to carry its postcode (owner, 02.12.2026): the check proposes, the admin fills.
   app.get('/maintenance/postcodes', { preHandler: requireDispatcherRoles('admin') }, async (request, reply) => {
     const job = importJobs.start(importOwner(request), () => postcodeBackfill.check());

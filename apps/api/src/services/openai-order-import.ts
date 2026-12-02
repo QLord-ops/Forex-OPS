@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { isValidLocalDateTime, type BoundedExcelRow, type ImportedOrderDraft, type ImportWarning } from "./excel-order-import.js";
 import { aiDateRules, normalizeAiSchedule } from "./order-dates.js";
+import { postcodeOf, withPostcode } from "./postcodes.js";
 
-const DEFAULT_TIMEOUT_MS = 12_000;
+// A sheet the rules could not read goes to the model; twelve seconds cut off a long one before it answered.
+const DEFAULT_TIMEOUT_MS = 30_000;
+const RETRY_PAUSE_MS = 1_000;
 const MAX_OPENAI_ROWS = 120;
 const MAX_OPENAI_JSON_CHARS = 100_000;
 const MAX_OPENAI_OUTPUT_CHARS = 100_000;
@@ -12,6 +15,9 @@ const stopSchema = z.object({
   type: z.enum(["LOAD", "UNLOAD"]),
   company: z.string().trim().max(500).nullable().default(null),
   address: z.string().trim().min(1).max(2000).nullable(),
+  city: z.string().trim().max(300).nullable().default(null),
+  // The postcode of its own column (PLZ) when the sheet has one (owner, 02.12.2026); kept only as 5 digits.
+  postalCode: z.string().nullable().default(null).transform((value) => postcodeOf(value)),
   appointmentLocal: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
@@ -58,6 +64,8 @@ export interface OpenAiOrderImportOptions {
   model?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** The pause before OpenAI is asked again after a 429 or 5xx (tests make it short). */
+  retryPauseMs?: number;
   now?: Date;
 }
 
@@ -75,7 +83,7 @@ export async function importOrdersWithOpenAi(
   const openAiInput = buildBoundedOpenAiInput(rows);
 
   try {
-    const response = await fetchImpl("https://api.openai.com/v1/responses", {
+    const ask = () => fetchImpl("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${options.apiKey}`,
@@ -95,7 +103,7 @@ export async function importOrdersWithOpenAi(
             role: "user",
             content: JSON.stringify({
               task:
-                `Find loading and unloading stops in these Excel rows. Extract explicit LDM/loading meters, stop reference numbers and operational notes. Missing optional metadata is allowed; never invent it. ${aiDateRules(options.now)} Write warnings in Russian.`,
+                `Find loading and unloading stops in these Excel rows. address is the street with house number, postcode and town as the row prints them (Straße, PLZ and Ort may stand in separate columns: join them); city is the town; postalCode the 5-digit German postcode of the row (a PLZ column, a leading zero lost by Excel put back), null when the row has none. Extract explicit LDM/loading meters, stop reference numbers and operational notes. Missing optional metadata is allowed; never invent it. ${aiDateRules(options.now)} Write warnings in Russian.`,
               rows: openAiInput.rows
             })
           }
@@ -132,6 +140,8 @@ export async function importOrdersWithOpenAi(
                             "type",
                             "company",
                             "address",
+                            "city",
+                            "postalCode",
                             "appointmentLocal",
                             "appointmentWindowStartLocal",
                             "appointmentWindowEndLocal",
@@ -147,6 +157,8 @@ export async function importOrdersWithOpenAi(
                             type: { type: "string", enum: ["LOAD", "UNLOAD"] },
                             company: { type: ["string", "null"], maxLength: 500 },
                             address: { type: ["string", "null"], minLength: 1, maxLength: 2000 },
+                            city: { type: ["string", "null"], maxLength: 300 },
+                            postalCode: { type: ["string", "null"], maxLength: 10 },
                             appointmentLocal: {
                               type: ["string", "null"],
                               pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
@@ -174,6 +186,12 @@ export async function importOrdersWithOpenAi(
       })
     });
 
+    let response = await ask();
+    // A busy or failing OpenAI (429, 5xx) is asked once more before the sheet is given up.
+    if (response.status === 429 || response.status >= 500) {
+      await new Promise((resolve) => setTimeout(resolve, options.retryPauseMs ?? RETRY_PAUSE_MS));
+      response = await ask();
+    }
     if (!response.ok) {
       throw new Error(`Запрос OpenAI завершился ошибкой HTTP ${response.status}.`);
     }
@@ -193,7 +211,9 @@ export async function importOrdersWithOpenAi(
       drafts: parsed.drafts.map((draft): ImportedOrderDraft => ({
         ...draft,
         // An exact time wins over a window; a date alone becomes the planned 06:00, not a Termin.
-        stops: draft.stops.map(({ appointmentDateLocal, ...stop }) => {
+        stops: draft.stops.map(({ appointmentDateLocal, postalCode, ...row }) => {
+          const place = row.address ?? row.city;
+          const stop = postalCode && place && !postcodeOf(row.address, row.city) ? { ...row, address: withPostcode(place, postalCode, row.city) } : row;
           const schedule = normalizeAiSchedule({ ...stop, appointmentDateLocal });
           return { ...stop, appointmentLocal: schedule.appointmentLocal, appointmentWindowStartLocal: schedule.appointmentWindowStartLocal, appointmentWindowEndLocal: schedule.appointmentWindowEndLocal, plannedLocal: schedule.plannedLocal ?? null };
         }),
