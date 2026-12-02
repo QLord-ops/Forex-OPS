@@ -6,6 +6,7 @@ import { AddressRules } from '../components/AddressRules'
 import { AlertToggle } from '../components/AlertToggle'
 import { ImportRules } from '../components/ImportRules'
 import { ImportSpeed } from '../components/ImportSpeed'
+import { ImportAccuracy } from '../components/ImportAccuracy'
 import { OwnAddresses } from '../components/OwnAddresses'
 import { PushToggle } from '../components/PushToggle'
 import { ScopeBadge, SettingsSection } from '../components/SettingsSection'
@@ -149,6 +150,7 @@ export function SettingsPage() {
             <p id="settings-group-import" className="settings-group-title">Импорт Auftrag</p>
             <ImportRules />
             {admin ? <ImportSpeed /> : null}
+            {admin ? <ImportAccuracy /> : null}
           </div>
 
           <div className="settings-group" role="group" aria-labelledby="settings-group-access">

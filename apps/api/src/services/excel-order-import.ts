@@ -25,6 +25,8 @@ export interface ImportedStopDraft {
   type: ImportedStopType;
   company: string | null;
   address: string | null;
+  /** The town of its own column (Ort), when the sheet has one. */
+  city?: string | null;
   appointmentLocal: string | null;
   /** Time window (Berlin wall clock); a date without a time becomes 06:00–18:00. */
   appointmentWindowStartLocal: string | null;
@@ -90,7 +92,16 @@ type FieldKey =
   | "unloadCompany"
   | "unloadAddress"
   | "unloadAppointmentAt"
-  | "unloadAppointmentTime";
+  | "unloadAppointmentTime"
+  | "street"
+  | "postalCode"
+  | "city"
+  | "loadStreet"
+  | "loadPostalCode"
+  | "loadCity"
+  | "unloadStreet"
+  | "unloadPostalCode"
+  | "unloadCity";
 
 interface NormalizedCell {
   value: string;
@@ -212,7 +223,17 @@ const aliases: Record<FieldKey, string[]> = {
     "время выгрузки",
     "термин выгрузки"
   ],
-  unloadAppointmentTime: ["entladezeit", "lieferzeit", "anlieferzeit", "zustellzeit", "entladezeitfenster", "delivery time"]
+  unloadAppointmentTime: ["entladezeit", "lieferzeit", "anlieferzeit", "zustellzeit", "entladezeitfenster", "delivery time"],
+  // Street, postcode and town in their own columns (owner, 02.12.2026: every address with its postcode).
+  street: ["straße", "strasse", "str", "straße hausnummer", "strasse hausnummer", "straße nr", "street", "улица"],
+  postalCode: ["plz", "postleitzahl", "zip", "zip code", "postal code", "postcode", "индекс", "почтовый индекс"],
+  city: ["ort", "stadt", "city", "town", "город"],
+  loadStreet: ["ladestraße", "lade straße", "ladestrasse", "lade strasse", "beladestraße", "straße beladung", "straße ladestelle", "loading street", "улица загрузки"],
+  loadPostalCode: ["lade plz", "lade-plz", "ladeplz", "belade plz", "belade-plz", "plz beladung", "plz ladestelle", "loading zip", "индекс загрузки"],
+  loadCity: ["ladeort", "lade ort", "beladeort", "ort beladung", "ort ladestelle", "loading city", "город загрузки"],
+  unloadStreet: ["entladestraße", "entlade straße", "entladestrasse", "entlade strasse", "lieferstraße", "straße entladung", "straße entladestelle", "delivery street", "улица выгрузки"],
+  unloadPostalCode: ["entlade plz", "entlade-plz", "entladeplz", "liefer plz", "liefer-plz", "plz entladung", "plz entladestelle", "delivery zip", "индекс выгрузки"],
+  unloadCity: ["entladeort", "entlade ort", "lieferort", "ort entladung", "ort entladestelle", "delivery city", "город выгрузки"]
 };
 
 export async function importExcelPreview(
@@ -494,6 +515,12 @@ function matchHeader(value: string): FieldKey | null {
   }
 
   const orderedFields: FieldKey[] = [
+    "loadStreet",
+    "loadPostalCode",
+    "loadCity",
+    "unloadStreet",
+    "unloadPostalCode",
+    "unloadCity",
     "loadAppointmentAt",
     "loadAppointmentTime",
     "unloadAppointmentAt",
@@ -510,6 +537,9 @@ function matchHeader(value: string): FieldKey | null {
     "appointmentAt",
     "appointmentTime",
     "stopType",
+    "street",
+    "postalCode",
+    "city",
     "address",
     "company"
   ];
@@ -531,20 +561,46 @@ function normalizeHeader(value: string): string {
     .trim();
 }
 
+const PLACE_KEYS = {
+  stop: { address: "address", street: "street", postalCode: "postalCode", city: "city" },
+  load: { address: "loadAddress", street: "loadStreet", postalCode: "loadPostalCode", city: "loadCity" },
+  unload: { address: "unloadAddress", street: "unloadStreet", postalCode: "unloadPostalCode", city: "unloadCity" }
+} as const satisfies Record<string, Record<"address" | "street" | "postalCode" | "city", FieldKey>>;
+
+const hasPlace = (columns: Map<FieldKey, number>, keys: (typeof PLACE_KEYS)[keyof typeof PLACE_KEYS]) => columns.has(keys.address) || columns.has(keys.street) || columns.has(keys.postalCode);
+
 function hasWideLayout(columns: Map<FieldKey, number>): boolean {
-  return columns.has("loadAddress") && columns.has("unloadAddress");
+  return hasPlace(columns, PLACE_KEYS.load) && hasPlace(columns, PLACE_KEYS.unload);
 }
 
 function hasRowPerStopLayout(columns: Map<FieldKey, number>): boolean {
-  return columns.has("stopType") && columns.has("address");
+  return columns.has("stopType") && hasPlace(columns, PLACE_KEYS.stop);
+}
+
+/**
+ * The stop's address from its own column, or put together from Straße, PLZ and Ort columns: «Robert-Koch-Str. 4,
+ * 08451 Crimmitschau». Excel drops the leading zero of a postcode stored as a number (8451): it is put back.
+ */
+function placeOf(row: BoundedExcelRow, columns: Map<FieldKey, number>, keys: (typeof PLACE_KEYS)[keyof typeof PLACE_KEYS]): { address: string | null; city: string | null } {
+  const printed = getField(row, columns, keys.address);
+  const street = getField(row, columns, keys.street);
+  const rawCode = getField(row, columns, keys.postalCode)?.replace(/^D\s*[-–]?\s*/i, "").trim() ?? null;
+  const code = rawCode && /^\d{4}$/.test(rawCode) ? `0${rawCode}` : rawCode;
+  const town = getField(row, columns, keys.city);
+  const fold = (value: string) => value.toLocaleLowerCase("de-DE").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const base = [printed, street && !fold(printed ?? "").includes(fold(street)) ? street : null].filter(Boolean).join(", ");
+  const tail = [code && !base.includes(code) ? code : null, town && !fold(base).includes(fold(town)) ? town : null].filter(Boolean).join(" ");
+  return { address: [base, tail].filter(Boolean).join(", ") || null, city: town };
 }
 
 function parseWideRows(rows: BoundedExcelRow[], header: HeaderMatch): ImportedOrderDraft[] {
   const drafts: ImportedOrderDraft[] = [];
 
   for (const row of rows.slice(header.rowIndex + 1)) {
-    const loadAddress = getField(row, header.columns, "loadAddress");
-    const unloadAddress = getField(row, header.columns, "unloadAddress");
+    const load = placeOf(row, header.columns, PLACE_KEYS.load);
+    const unload = placeOf(row, header.columns, PLACE_KEYS.unload);
+    const loadAddress = load.address;
+    const unloadAddress = unload.address;
     if (!loadAddress && !unloadAddress) {
       continue;
     }
@@ -559,6 +615,7 @@ function parseWideRows(rows: BoundedExcelRow[], header: HeaderMatch): ImportedOr
         type: "LOAD",
         company: getField(row, header.columns, "loadCompany"),
         address: loadAddress,
+        ...(load.city ? { city: load.city } : {}),
         ...schedule,
         ...readCargoMetadata(row, header.columns),
         sourceRow: row.rowNumber,
@@ -575,6 +632,7 @@ function parseWideRows(rows: BoundedExcelRow[], header: HeaderMatch): ImportedOr
         type: "UNLOAD",
         company: getField(row, header.columns, "unloadCompany"),
         address: unloadAddress,
+        ...(unload.city ? { city: unload.city } : {}),
         ...schedule,
         ...emptyCargoMetadata(),
         sourceRow: row.rowNumber,
@@ -607,7 +665,8 @@ function parseRowPerStopRows(rows: BoundedExcelRow[], header: HeaderMatch): Impo
   let previousDataRowNumber: number | null = null;
 
   for (const row of rows.slice(header.rowIndex + 1)) {
-    const address = getField(row, header.columns, "address");
+    const place = placeOf(row, header.columns, PLACE_KEYS.stop);
+    const address = place.address;
     const rawType = getField(row, header.columns, "stopType");
     if (!address && !rawType) {
       continue;
@@ -695,6 +754,7 @@ function parseRowPerStopRows(rows: BoundedExcelRow[], header: HeaderMatch): Impo
       type,
       company: getField(row, header.columns, "company"),
       address,
+      ...(place.city ? { city: place.city } : {}),
       ...schedule,
       ...readCargoMetadata(row, header.columns),
       sourceRow: row.rowNumber,
