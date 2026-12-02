@@ -379,7 +379,17 @@ export const api = {
   importSpeed: () => request<ImportSpeedSummary>('/imports/stats'),
   checkStopCoordinates: () => jobResult<StopCoordinateIssue[]>('/maintenance/stop-coordinates', { method: 'GET' }),
   fixStopCoordinates: (stopIds: string[]) =>
-    jobResult<{ fixed: StopCoordinateIssue[]; skipped: Array<{ vehicleNumber: string; stopIds: string[]; reason: string }> }>('/maintenance/stop-coordinates/fix', { method: 'POST', body: JSON.stringify({ stopIds }), headers: { 'Content-Type': 'application/json' } })
+    jobResult<{ fixed: StopCoordinateIssue[]; skipped: Array<{ vehicleNumber: string; stopIds: string[]; reason: string }> }>('/maintenance/stop-coordinates/fix', { method: 'POST', body: JSON.stringify({ stopIds }), headers: { 'Content-Type': 'application/json' } }),
+  checkPostcodeGaps: () => jobResult<PostcodeGap[]>('/maintenance/postcodes', { method: 'GET' }),
+  fillPostcodes: (items: Array<{ kind: PostcodeGap['kind']; id: string; postalCode: string }>) =>
+    jobResult<{ filled: number; skipped: Array<{ id: string; reason: string }> }>('/maintenance/postcodes/fill', { method: 'POST', body: JSON.stringify({ items }), headers: { 'Content-Type': 'application/json' } })
+}
+
+/** An address saved without its postcode, with the one OPS proposes (owner, 02.12.2026). */
+export interface PostcodeGap {
+  kind: 'RULE' | 'PLACE' | 'STOP'; id: string; title: string; address: string
+  proposal: { postalCode: string; source: string } | null
+  candidates: string[]
 }
 
 export interface StopCoordinateIssue {

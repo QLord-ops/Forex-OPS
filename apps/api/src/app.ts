@@ -34,6 +34,7 @@ import { calculateDwellState, NotificationService } from "./services/notificatio
 import { OperationsService, SYSTEM_WEBFLEET_ACTOR } from "./services/operations.js";
 import { ReplanningService, replanStopsSchema } from "./services/replanning.js";
 import { StopCoordinatesService } from "./services/stop-coordinates.js";
+import { PostcodeBackfill } from "./services/postcode-backfill.js";
 import { PrismaTrafficQuotaStore, TomTomRoutingProvider, TrafficRoutingService } from './services/traffic-routing.js';
 import { TrafficOperationsService } from './services/traffic-operations.js';
 import { RouteDeviationService } from './services/route-deviation.js';
@@ -379,6 +380,7 @@ async function enrichTourLive(tour: TourAggregate) {
 const appointmentService = new AppointmentService(prisma, etaService, currentPosition, driverBudget);
 const replanningService = new ReplanningService(prisma, routingService, currentPosition, undefined, driverBudget);
 const stopCoordinates = new StopCoordinatesService(prisma, routingService, () => addressRules.all(), replanningService);
+const postcodeBackfill = new PostcodeBackfill(prisma, postcodeFinder, () => addressRules.all(), () => knownPlaces.all(), () => { addressRules.reset(); knownPlaces.reset(); });
 const customerNotices = new CustomerNotices(prisma);
 const learnedGates: LearnedGates = new LearnedGates(prisma, async (vehicleId, now, actor): Promise<void> => { await stopCoordinates.rebuildLegs(vehicleId, now, actor); });
 const trafficService = new TrafficOperationsService(prisma, tourService, notificationService, new TrafficRoutingService(trafficProvider, trafficQuota), currentPosition);
@@ -1004,6 +1006,21 @@ export async function buildApp(options: BuildAppOptions = {}) {
     const job = importJobs.start(importOwner(request), async () => {
       const result = await stopCoordinates.fix(input.stopIds, actor, new Date());
       await audit(request, 'STOP_COORDINATES_FIX_RUN', 'Stop', 'all', { metadata: { fixed: result.fixed.length, skipped: result.skipped.length } });
+      return result;
+    });
+    return answerImportJob(job, reply);
+  });
+  // Addresses saved before every address had to carry its postcode (owner, 02.12.2026): the check proposes, the admin fills.
+  app.get('/maintenance/postcodes', { preHandler: requireDispatcherRoles('admin') }, async (request, reply) => {
+    const job = importJobs.start(importOwner(request), () => postcodeBackfill.check());
+    return answerImportJob(job, reply);
+  });
+  app.post('/maintenance/postcodes/fill', { preHandler: requireDispatcherRoles('admin') }, async (request, reply) => {
+    const input = z.object({ items: z.array(z.object({ kind: z.enum(['RULE', 'PLACE', 'STOP']), id: z.string().trim().min(1).max(64), postalCode: z.string().regex(/^\d{5}$/, 'Индекс — 5 цифр.') }).strict()).min(1).max(300) }).strict().parse(request.body);
+    const actor = auditActor(request);
+    const job = importJobs.start(importOwner(request), async () => {
+      const result = await postcodeBackfill.fill(input.items, actor, new Date());
+      await audit(request, 'POSTCODE_FILL_RUN', 'Stop', 'all', { metadata: { filled: result.filled, skipped: result.skipped.length } });
       return result;
     });
     return answerImportJob(job, reply);

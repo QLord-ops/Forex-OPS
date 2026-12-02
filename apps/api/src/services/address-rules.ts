@@ -132,6 +132,9 @@ export class AddressRuleService {
 
   list() { return this.db.addressRule.findMany({ orderBy: [{ kind: "asc" }, { pattern: "asc" }] }); }
 
+  /** Rules changed outside this service (the postcode backfill): the next reading loads them again. */
+  reset() { this.cache = null; }
+
   /**
    * The dispatcher corrected an imported place ("Seifert, Bremen" → Senator-Bortscheller-Straße 1): remember it,
    * so the next Auftrag with the same company and city is resolved without asking.

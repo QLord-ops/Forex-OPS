@@ -24,7 +24,7 @@ test('админ: группы, сводка и пометка «где хран
   await signedIn(page, 'admin')
   await page.goto('/settings')
   const nav = page.getByRole('navigation', { name: 'Разделы настроек' })
-  await expect(nav.getByRole('link')).toHaveText(['Тема', 'Уведомления', 'Рабочий день', 'Правила адресов', 'Адреса из Auftrag', 'Координаты точек',
+  await expect(nav.getByRole('link')).toHaveText(['Тема', 'Уведомления', 'Рабочий день', 'Правила адресов', 'Адреса из Auftrag', 'Координаты точек', 'Адреса без индекса',
     'Правила импорта', 'Скорость распознавания', 'Диспетчеры, команда, Webfleet'])
 
   const scopeOf = (name: string | RegExp) => page.getByRole('region', { name }).locator('.settings-scope')
