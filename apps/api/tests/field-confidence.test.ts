@@ -30,7 +30,10 @@ describe('levels and helpers', () => {
     expect(addressShape('Robert-Koch-Str. 4, 08451 Crimmitschau')).toEqual({ houseNumber: true, postcode: true });
     expect(addressShape('Bremen')).toEqual({ houseNumber: false, postcode: false });
     expect(addressShape('Dieselstraße 2, Barsinghausen')).toEqual({ houseNumber: true, postcode: false });
-    expect(addressShape('ul. Fabryczna 5, 44-100 Gliwice').postcode).toBe(true);
+    // Germany only (owner, 02.12.2026): a postcode is five digits, «D-» before it is fine, a town line has no house.
+    expect(addressShape('ul. Fabryczna 5, 44-100 Gliwice').postcode).toBe(false);
+    expect(addressShape('D-38239 Salzgitter')).toEqual({ houseNumber: false, postcode: true });
+    expect(addressShape('Industriestraße 5, D-38239 Salzgitter')).toEqual({ houseNumber: true, postcode: true });
     expect(supported('Mercedes-Benz AG', ['Absender: Mercedes-Benz AG Werk 065'])).toBe(true);
     expect(supported('Volkswagen AG', ['Absender: Hydro Aluminium'])).toBe(false);
     expect(supported('BLG', [null, ''])).toBe(false);
@@ -57,8 +60,9 @@ describe('scoring a recognised Auftrag', () => {
 
   it('doubts a city-only address, a missing postcode, a past date and a missing address', () => {
     const fields = (extra: Record<string, unknown>) => scoreDraft(draft([stop(extra)]), context).stops[0].fieldConfidence;
-    expect(fields({ address: 'Crimmitschau', sourceExcerpt: 'Crimmitschau' }).address).toMatchObject({ score: 0.5, level: 'DOUBT', reasons: ['ADDRESS_NO_HOUSE_NUMBER'] });
-    expect(fields({ address: 'Robert-Koch-Str. 4, Crimmitschau' }).address).toMatchObject({ score: 0.7, level: 'CHECK', reasons: ['ADDRESS_NO_POSTCODE'] });
+    expect(fields({ address: 'Crimmitschau', sourceExcerpt: 'Crimmitschau' }).address).toMatchObject({ score: 0.4, level: 'DOUBT', reasons: ['ADDRESS_NO_HOUSE_NUMBER', 'ADDRESS_NO_POSTCODE'] });
+    // Every address carries a postcode (owner, 02.12.2026): without one the address is red, not a hint.
+    expect(fields({ address: 'Robert-Koch-Str. 4, Crimmitschau' }).address).toMatchObject({ score: 0.4, level: 'DOUBT', reasons: ['ADDRESS_NO_POSTCODE'] });
     expect(fields({ appointmentLocal: '2026-11-01T08:00', aiConfidence: { time: ai(0.9, '01.11. 08:00 2026-11-01T08:00') } }).time).toMatchObject({ score: 0.3, reasons: ['DATE_PAST'] });
     expect(fields({ address: null }).address).toMatchObject({ level: 'DOUBT', reasons: ['MISSING'] });
     expect(fields({ loadingMeters: null, referenceNumbers: [] })).not.toHaveProperty('loadingMeters');

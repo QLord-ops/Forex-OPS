@@ -23,13 +23,18 @@ describe("address resolution fallback", () => {
     ]);
   });
 
-  it("falls back to postcode and city, and to the bare city only when no postcode was printed", () => {
+  it("falls back to postcode and city, never to the bare city", () => {
     expect(buildAddressCandidates("Sickingenstr. 28-38, D 10553 Berlin", "Berlin")).toEqual([
       { query: "Sickingenstraße 28-38, 10553 Berlin", precision: "EXACT" },
       { query: "Sickingenstraße, 10553 Berlin", precision: "STREET" },
       { query: "10553 Berlin", precision: "POSTCODE_CITY" }
     ]);
-    expect(buildAddressCandidates("Sickingenstr. 28-38, Berlin", "Berlin").at(-1)).toEqual({ query: "Berlin", precision: "CITY" });
+    // Without its postcode a town name may be a namesake (owner, 02.12.2026): it is never asked on its own.
+    expect(buildAddressCandidates("Sickingenstr. 28-38, Berlin", "Berlin")).toEqual([
+      { query: "Sickingenstraße 28-38, Berlin", precision: "EXACT" },
+      { query: "Sickingenstraße, Berlin", precision: "STREET" }
+    ]);
+    expect(buildAddressCandidates("Bremen", "Bremen", "Seifert")).toEqual([{ query: "Seifert, Bremen", precision: "POSTCODE_CITY" }]);
   });
 
   describe("a town name shared by several towns (Petershagen, 13.11)", () => {

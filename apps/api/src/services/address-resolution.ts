@@ -5,6 +5,8 @@ import { RoutingError } from "./routing.js";
 import { expandCity, findSiteRule, type AddressRuleRecord } from "./address-rules.js";
 import { findKnownPlace, fitsPostcodeRegion, knownPlaceResolution, type KnownPlace } from "./known-places.js";
 import { addressParts, type AddressCheck, type AddressChecker, type PlaceSearch } from "./address-check.js";
+import type { PostcodeFinder, PostcodeFound } from "./postcode-finder.js";
+import { postcodeMissingText, postcodeOf, townOf, withPostcode as writePostcode } from "./postcodes.js";
 
 export const geocodePrecisions = ["EXACT", "STREET", "POSTCODE_CITY", "CITY"] as const;
 export type GeocodePrecision = (typeof geocodePrecisions)[number];
@@ -27,6 +29,8 @@ export type AddressResolution = GeocodeResult & {
   check?: AddressCheck | null;
   /** What a second, independent geocoder says about the same address (owner, 15.11.2026). Absent when it was not asked. */
   second?: SecondOpinion;
+  /** The postcode the address was searched with, and where it came from when the Auftrag did not print it. */
+  postcode?: PostcodeFound;
 };
 
 /** Two geocoders within this distance mean the same place. */
@@ -42,29 +46,55 @@ export type SecondOpinion =
   | { status: "AGREE"; meters: number }
   | { status: "DIFFER"; meters: number; latitude: number; longitude: number; label: string };
 
-export type AddressSources = { checker?: AddressChecker; places?: PlaceSearch };
+export type AddressSources = { checker?: AddressChecker; places?: PlaceSearch; postcodes?: PostcodeFinder };
+
+type AddressDefaults = { sources?: AddressSources; rules?: () => Promise<AddressRuleRecord[]>; places?: () => Promise<KnownPlace[]> };
+let defaults: AddressDefaults = {};
+
+/**
+ * The server's own sources, rules and address book for every lookup that brings none of its own: saving a tour,
+ * «Изменить тур», the coordinate repair and the assistant search the same way as the Auftrag page.
+ */
+export function useAddressDefaults(value: AddressDefaults): void {
+  defaults = value;
+}
 
 /**
  * Order of evidence (owner's decision 2026-11-04): a learned rule for the company in that city, then the city
- * (codes like WOB spelled out), the street in it, and the company in the city before the bare city.
+ * (codes like WOB spelled out), the street in it, and the company in the city. Every lookup goes with the postcode
+ * (owner, 02.12.2026): one the Auftrag did not print is found first, and without one nothing is searched.
  */
 export async function resolveAddressWithFallback(
   routing: RoutingProvider,
-  input: { address: string; city?: string | null; company?: string | null },
+  printedInput: { address: string; city?: string | null; company?: string | null },
   researcher?: AddressResearcher,
-  rules: AddressRuleRecord[] = [],
-  places: KnownPlace[] = [],
-  sources: AddressSources = {}
+  givenRules?: AddressRuleRecord[],
+  givenPlaces?: KnownPlace[],
+  givenSources?: AddressSources
 ): Promise<AddressResolution> {
+  const sources = givenSources ?? defaults.sources ?? {};
+  const rules = givenRules ?? (defaults.rules ? await defaults.rules().catch(() => []) : []);
+  const places = givenPlaces ?? (defaults.places ? await defaults.places().catch(() => []) : []);
+  const { input, postcode } = await withFoundPostcode(printedInput, rules, places, sources.postcodes);
   // The official postcode and street register is asked alongside; its verdict travels with the answer and never blocks it.
   const checking = sources.checker && input.address.trim()
     ? sources.checker.check({ address: input.address, city: expandCity(input.city ?? null, rules.length ? rules : undefined) }).catch(() => null)
     : Promise.resolve(undefined);
   const found = await resolveCore(routing, input, researcher, rules, places, sources.places);
   const second = await secondOpinion(found, input, rules, sources.places, routing);
-  const result = second ? { ...found, second } : found;
+  const result = { ...found, ...(second ? { second } : {}), ...(postcode ? { postcode } : {}) };
   const check = await checking;
   return check === undefined ? result : { ...result, check };
+}
+
+/** The address with its postcode: printed, or found by the finder and written in. No postcode, no search. */
+async function withFoundPostcode(input: { address: string; city?: string | null; company?: string | null }, rules: AddressRuleRecord[], places: KnownPlace[], finder?: PostcodeFinder) {
+  if (!finder || !input.address.trim()) return { input };
+  const city = expandCity(input.city ?? null, rules.length ? rules : undefined);
+  const answer = await finder.find({ address: input.address, city, company: input.company }, { rules, places });
+  if (answer.postalCode === null) throw new RoutingError(postcodeMissingText(answer, input.company?.trim() || input.address.trim()), 422);
+  if (answer.source === "PRINTED") return { input, postcode: answer };
+  return { input: { ...input, address: writePostcode(input.address, answer.postalCode, townOf(input.address, city)) }, postcode: answer };
 }
 
 /**
@@ -166,7 +196,11 @@ async function resolveCore(
   // No street with a house number, only a company in a town ("BLG, Bremen"): a business directory knows the plant better.
   if (companySearch && input.company?.trim() && anchor && !addressParts(sourceAddress, city).street) {
     const town = await anchored();
-    const hit = town ? await companySearch.findCompany(input.company, town).catch(() => null) : null;
+    const found = town ? await companySearch.findCompany(input.company, town).catch(() => null) : null;
+    // The company under another postcode is a branch elsewhere, unless it lies at the edge of the printed postcode's area.
+    const elsewhere = found && anchor.postalCode && found.postalCode && found.postalCode !== anchor.postalCode && town && distanceKm(town, found) > SAME_POSTCODE_AREA_KM;
+    if (found && elsewhere) attempts.push(`TomTom: ${found.label}: индекс ${found.postalCode}, а не ${anchor.postalCode}, отброшено`);
+    const hit = elsewhere ? null : found;
     if (hit) {
       const km = await farFromCity(hit, hit.city, hit.postalCode);
       if (km === null) {
@@ -336,7 +370,7 @@ async function findTown(routing: RoutingProvider, anchor: { query: string; posta
 /** The town a stop belongs to, as a geocoder query: "14974 Ludwigsfelde" when the postcode is printed, else the city. */
 export function cityAnchor(address: string, city?: string | null): { query: string; city: string; postalCode?: string } | null {
   const normalizedAddress = normalizeGermanAddress(address);
-  const postalCode = normalizedAddress.match(/\b\d{5}\b/)?.[0] ?? (city ?? "").match(/\b\d{5}\b/)?.[0];
+  const postalCode = postcodeOf(normalizedAddress, city) ?? undefined;
   const named = normalizeCity(city) || extractCityFromAddress(normalizedAddress, postalCode);
   // "Ketzin OT Tremmen" is found as its Ortsteil.
   const effectiveCity = ortsteilOf(named)?.district ?? named;
@@ -390,19 +424,20 @@ function baseCandidates(address: string, city?: string | null, company?: string 
   const normalizedCity = normalizeCity(city);
   const exact = appendCity(normalizedAddress, normalizedCity);
   const street = removeHouseNumber(normalizedAddress);
-  const addressPostalCode = normalizedAddress.match(/\b\d{5}\b/)?.[0];
-  const postalCode = addressPostalCode ?? (city ?? "").match(/\b\d{5}\b/)?.[0];
+  const addressPostalCode = postcodeOf(normalizedAddress) ?? undefined;
+  const postalCode = addressPostalCode ?? postcodeOf(null, city) ?? undefined;
   const cityFromAddress = extractCityFromAddress(normalizedAddress, addressPostalCode);
   const effectiveCity = normalizedCity || cityFromAddress;
   // The postcode travels with the town in every query: "Petershagen" alone is three towns, "32469 Petershagen" one.
   const town = postalCode && effectiveCity ? `${postalCode} ${effectiveCity}` : effectiveCity;
   const inTown = (value: string) => postalCode && !addressPostalCode && effectiveCity ? withPostcode(value, effectiveCity, town) : appendCity(value, effectiveCity);
-  // Only a city was printed ("Bremen" for "Seifert & BLG Bremen"): the company in that city first, the bare city last,
-  // and never a city centre presented as an exact address.
+  // Only a city was printed ("Bremen" for "Seifert & BLG Bremen"): the company in that city first, the postcode's area
+  // last, and never a city centre presented as an exact address. A town without its postcode is not asked at all: the
+  // name alone may be a namesake (owner, 02.12.2026).
   if (effectiveCity && normalizeForCompare(normalizedAddress.replace(/\b\d{5}\b/, "")) === normalizeForCompare(effectiveCity)) {
     return dedupeCandidates([
       ...(company?.trim() ? [{ query: `${company.trim()}, ${town}`, precision: "POSTCODE_CITY" as const }] : []),
-      { query: town, precision: postalCode ? "POSTCODE_CITY" : "CITY" }
+      ...(postalCode ? [{ query: town, precision: "POSTCODE_CITY" as const }] : [])
     ]);
   }
 
@@ -418,8 +453,6 @@ function baseCandidates(address: string, city?: string | null, company?: string 
     ...(company?.trim() && effectiveCity && !normalizedAddress.match(/\d/)
       ? [{ query: `${company.trim()}, ${town}`, precision: "POSTCODE_CITY" as const }]
       : []),
-    // The bare town name only when no postcode was printed: with one, it may land in a namesake hundreds of km away.
-    ...(effectiveCity && !postalCode ? [{ query: effectiveCity, precision: "CITY" as const }] : [])
   ]);
 }
 

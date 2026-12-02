@@ -80,14 +80,15 @@ export class CustomerService {
   async importContext(selectedId: string | null): Promise<ImportCustomerContext> {
     const customers = await this.db.customer.findMany({
       where: { active: true }, orderBy: { name: 'asc' },
-      include: { lines: { where: { active: true }, orderBy: { sortIndex: 'asc' }, select: { departmentCompany: true, departmentCity: true } } }
+      include: { lines: { where: { active: true }, orderBy: { sortIndex: 'asc' }, select: { departmentCompany: true, departmentAddress: true, departmentCity: true } } }
     });
     const cards = customers.map((customer) => ({ id: customer.id, key: customer.slug, name: customer.name, aliases: aliasesOf(customer.aliasesJson), carrierNames: parseProfile(customer.profileJson).import.carrierNames }));
     if (!selectedId) return { cards, selected: null };
     const customer = customers.find((item) => item.id === selectedId);
     if (!customer) throw new CustomerError('Заказчик не найден или в архиве.', 404);
     const departments = [...new Set(customer.lines.map((line) => [line.departmentCompany, line.departmentCity].filter(Boolean).join(' ')).filter(Boolean))];
-    return { cards, selected: { id: customer.id, key: customer.slug, name: customer.name, profile: parseProfile(customer.profileJson).import, departments } };
+    const warehouses = customer.lines.flatMap((line) => line.departmentAddress?.trim() ? [{ company: line.departmentCompany, address: line.departmentAddress.trim(), city: line.departmentCity }] : []);
+    return { cards, selected: { id: customer.id, key: customer.slug, name: customer.name, profile: parseProfile(customer.profileJson).import, departments, warehouses } };
   }
 
   async get(id: string, now = new Date()) {

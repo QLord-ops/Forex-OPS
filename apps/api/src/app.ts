@@ -22,7 +22,9 @@ import {
   type PdfImportPreview
 } from "./services/pdf-order-import.js";
 import { OsrmRoutingProvider, RoutingError, RoutingService } from "./services/routing.js";
-import { geocodePrecisions, resolveAddressWithFallback } from "./services/address-resolution.js";
+import { geocodePrecisions, resolveAddressWithFallback, useAddressDefaults } from "./services/address-resolution.js";
+import { POSTCODE_SOURCE_TEXT, PostcodeFinder } from "./services/postcode-finder.js";
+import { postcodeMissingText, postcodeOf, townOf, withPostcode } from "./services/postcodes.js";
 import { OpenPlzChecker, TomTomPlaceSearch } from "./services/address-check.js";
 import { BudgetedAddressResearcher } from "./services/address-research.js";
 import { validateXlsxArchive } from "./services/xlsx-validation.js";
@@ -115,7 +117,11 @@ const trafficQuota = new PrismaTrafficQuotaStore(prisma);
 const trafficProvider = new TomTomRoutingProvider(trafficQuota, new OsrmRoutingProvider());
 const routingService = new RoutingService(trafficProvider);
 const addressResearcher = new BudgetedAddressResearcher(prisma);
-const addressSources = { checker: new OpenPlzChecker(), places: new TomTomPlaceSearch() };
+const openPlz = new OpenPlzChecker();
+const placeSearch = new TomTomPlaceSearch();
+// The official register answers which postcodes a street or town has; tests switch it off (OPENPLZ_ENABLED=false).
+const postcodeFinder = new PostcodeFinder({ register: process.env.OPENPLZ_ENABLED === 'false' ? undefined : openPlz, places: placeSearch, routing: routingService });
+const addressSources = { checker: openPlz, places: placeSearch, postcodes: postcodeFinder };
 const tourService = new TourService(prisma, routingService);
 const etaService = new EtaService();
 const alertService = new AlertService(prisma);
@@ -129,6 +135,8 @@ const orderDocuments = new OrderDocumentService(prisma);
 /** Refused and failed readings and the address lookups since the server started, for the admin's speed card. */
 const importHealth = new ImportHealth();
 const knownPlaces = new KnownPlaces(prisma);
+// Saving a tour, «Изменить тур», the coordinate repair and the assistant search addresses the way the Auftrag page does.
+useAddressDefaults({ sources: addressSources, rules: () => addressRules.all(), places: () => knownPlaces.all() });
 const ownAddresses = new OwnAddressBook(prisma, () => knownPlaces.reset());
 // Where the truck really stood is learned after every BELADEN/ENTLADEN; it never delays or blocks the event itself.
 // Once two stays agree on a gate, stops already planned at that door move there too (owner, 18.11.2026).
@@ -151,7 +159,9 @@ async function learnAddressRules(stops: Array<{ learnLabel?: string | null; comp
   for (const stop of stops) {
     if (!stop.learnLabel || stop.latitude === undefined || stop.longitude === undefined || !/\d/.test(stop.address)) continue;
     if (stop.geocodePrecision && stop.geocodePrecision !== "EXACT" && stop.geocodePrecision !== "STREET") continue;
-    const postalCode = stop.address.match(/\b\d{5}\b/)?.[0] ?? null;
+    // A place is learned only with its postcode: without one it may stand for a namesake town (owner, 02.12.2026).
+    const postalCode = postcodeOf(stop.address, stop.city);
+    if (!postalCode) continue;
     const street = stop.address.split(",")[0]?.trim() || null;
     await addressRules.learn({ sourceLabel: stop.learnLabel, company: stop.company?.trim() || null, street, postalCode, city: stop.city ?? null,
       latitude: stop.latitude, longitude: stop.longitude }, actor).catch(() => undefined);
@@ -162,13 +172,46 @@ async function learnAddressRules(stops: Array<{ learnLabel?: string | null; comp
 async function withAddressRules<T extends { drafts: Array<{ stops: Array<{ company: string | null; address: string | null; city?: string | null; appointmentLocal: string | null; appointmentWindowStartLocal?: string | null }>; warnings: Array<{ code: string; message: string }> }> }>(preview: T): Promise<T> {
   if (!preview.drafts?.length) return preview;
   const [rules, places] = await Promise.all([addressRules.all(), knownPlaces.all().catch(() => [])]);
-  return { ...preview, drafts: preview.drafts.map((draft) => {
-    // A place the fleet already knows comes with its coordinates, so the page has nothing to look up for it.
-    const stops = draft.stops.map((stop) => applyRulesToStop(stop, rules)).map((stop) => ({ ...stop, resolution: resolveWithoutGeocoder(stop, rules, places) }));
-    const missing = stops.flatMap((stop, index) => !stop.ruleApplied && (stop.address ?? "").trim() === (stop.city ?? "").trim() && stop.company ? [{ code: "ADDRESS_FROM_RULE_MISSING", stopIndex: index, field: "address" as const,
+  return { ...preview, drafts: await Promise.all(preview.drafts.map(async (draft) => {
+    const ruled = draft.stops.map((stop) => applyRulesToStop(stop, rules));
+    const missing = ruled.flatMap((stop, index) => !stop.ruleApplied && (stop.address ?? "").trim() === (stop.city ?? "").trim() && stop.company ? [{ code: "ADDRESS_FROM_RULE_MISSING", stopIndex: index, field: "address" as const,
       message: `Адрес ${stop.company}, ${stop.city ?? ""} не указан в Auftrag — введите его, он запомнится для следующих Auftrag.` }] : []);
-    return { ...draft, stops, warnings: [...draft.warnings, ...missing] };
-  }) };
+    const { stops: withCodes, warnings: postcodeWarnings } = await withPostcodes(ruled, rules, places);
+    // A place the fleet already knows comes with its coordinates, so the page has nothing to look up for it.
+    const stops = withCodes.map((stop) => ({ ...stop, resolution: resolveWithoutGeocoder(stop, rules, places) }));
+    return { ...draft, stops, warnings: [...draft.warnings, ...missing, ...postcodeWarnings] };
+  })) };
+}
+
+type PostcodeWarning = { code: string; message: string; stopIndex: number; field: "address"; options?: string[] };
+
+/**
+ * Every stop leaves the reading with a postcode (owner, 02.12.2026): printed, or found by OPS and written into the
+ * address with a yellow note, or none and a red one with the postcodes that might fit.
+ */
+async function withPostcodes<S extends { company: string | null; address: string | null; city?: string | null; postalPrefix?: string | null }>(stops: S[], rules: Awaited<ReturnType<typeof addressRules.all>>, places: Awaited<ReturnType<typeof knownPlaces.all>>): Promise<{ stops: S[]; warnings: PostcodeWarning[] }> {
+  const warnings: PostcodeWarning[] = [];
+  const queries = stops.map((stop) => ({ address: (stop.address ?? "").trim() || (stop.city ?? "").trim(), city: stop.city ?? null, company: stop.company, postalPrefix: stop.postalPrefix ?? null }));
+  const filled = await Promise.all(stops.map(async (stop, index) => {
+    const query = queries[index]!;
+    if (!query.address) return stop;
+    const answer = await postcodeFinder.find(query, { rules, places, siblings: queries.filter((_, other) => other !== index) }).catch(() => null);
+    const label = [stop.company, townOf(query.address, query.city)].filter(Boolean).join(", ") || query.address;
+    if (!answer) {
+      warnings.push({ code: "POSTCODE_MISSING", stopIndex: index, field: "address", message: postcodeMissingText({ reason: "UNAVAILABLE", candidates: [] }, label) });
+      return stop;
+    }
+    if (answer.postalCode === null) {
+      warnings.push({ code: answer.reason === "AMBIGUOUS" ? "POSTCODE_AMBIGUOUS" : "POSTCODE_MISSING", stopIndex: index, field: "address", message: postcodeMissingText(answer, label),
+        ...(answer.candidates.length ? { options: answer.candidates } : {}) });
+      return stop;
+    }
+    if (answer.source === "PRINTED") return stop;
+    warnings.push({ code: "POSTCODE_FOUND", stopIndex: index, field: "address",
+      message: `Индекс ${answer.postalCode} для «${label}» в Auftrag не напечатан — найден ${POSTCODE_SOURCE_TEXT[answer.source]}. Проверьте его.` });
+    return { ...stop, address: withPostcode(query.address, answer.postalCode, townOf(query.address, query.city)) };
+  }));
+  return { stops: filled, warnings: warnings.sort((a, b) => a.stopIndex - b.stopIndex) };
 }
 
 async function withAppointmentMatch<T extends DocumentImportPreview>(preview: T, buffer: Buffer) {

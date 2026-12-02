@@ -21,6 +21,7 @@ const REASON_LABEL: Record<string, string> = {
   MISSING: 'не распознано',
   ADDRESS_NO_HOUSE_NUMBER: 'нет улицы с номером дома',
   ADDRESS_NO_POSTCODE: 'нет индекса',
+  POSTCODE_FOUND: 'индекс не напечатан — найден OPS',
   DATE_INVALID: 'дата не читается',
   DATE_PAST: 'дата уже прошла',
   PLACEHOLDER: 'только название из Tourbemerkung',

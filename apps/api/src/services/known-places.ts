@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import type { AddressResolution } from './address-resolution.js';
 import { expandCity, findSiteRule, type AddressRuleRecord } from './address-rules.js';
+import { postcodeOf as printedPostcode } from './postcodes.js';
 
 /** A place of the address book with coordinates the fleet already trusts (Webfleet addresses today). */
 export type KnownPlace = { name: string; street: string | null; postalCode: string | null; city: string | null; latitude: number; longitude: number; provider: string };
@@ -24,7 +25,9 @@ export function streetKey(street: string | null | undefined): string {
 export const STAY_PROVIDER = 'gps-stay';
 
 const nameKey = (name: string | null | undefined) => fold(name).replace(/\b(gmbh|ag|se|kg|co|mbh|ohg|ug|werk)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
-const postcodeOf = (address: string | null | undefined) => (address ?? '').match(/\b\d{5}\b/)?.[0] ?? null;
+/** «Volkswagen AG Werk» and «Volkswagen» are one company. */
+export const companyKey = nameKey;
+const postcodeOf = (address: string | null | undefined) => printedPostcode(address);
 
 /**
  * The place a stop names, when the address book knows exactly that door: the same street with house number and the

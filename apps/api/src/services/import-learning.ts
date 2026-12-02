@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { normalizePattern, type AddressRuleService } from './address-rules.js';
 import { writeAuditLog, type AuditActor } from './audit-log.js';
 import { correctionRates } from './field-confidence.js';
+import { postcodeOf } from './postcodes.js';
 import {
   BUILT_IN_IMPORT_RULES, cleanCity, inferCityFromAddress, normalizeRouteText, parseTourRemarksRoute, tourRemarkCompanyTokens,
   withBuiltInImportRules, type LearnedImportRules
@@ -233,9 +234,11 @@ export class ImportLearningService {
     if (!context.sourceLabel || context.latitude === undefined || context.longitude === undefined) return;
     if (context.geocodePrecision && context.geocodePrecision !== 'EXACT' && context.geocodePrecision !== 'STREET') return;
     const address = correction.field === 'address' ? correction.finalValue : null;
-    if (!address || !/\d/.test(address)) return;
+    // Only with its postcode: a place learned for a town name alone may be a namesake (owner, 02.12.2026).
+    const postalCode = postcodeOf(address, context.city);
+    if (!address || !/\d/.test(address) || !postalCode) return;
     await this.addressRules.learn({ sourceLabel: context.sourceLabel, company: context.company, street: address.split(',')[0]?.trim() || null,
-      postalCode: address.match(/\b\d{5}\b/)?.[0] ?? null, city: context.city, latitude: context.latitude, longitude: context.longitude }, actor, now).catch(() => undefined);
+      postalCode, city: context.city, latitude: context.latitude, longitude: context.longitude }, actor, now).catch(() => undefined);
   }
 
   /** The threshold counts inside one scope: two corrections at one customer teach that customer, not the others. */
