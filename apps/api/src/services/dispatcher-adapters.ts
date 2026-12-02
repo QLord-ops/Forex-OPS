@@ -7,6 +7,7 @@ import { AppointmentService } from './appointments.js';
 import { ReplanningService } from './replanning.js';
 import { VehicleService } from './vehicles.js';
 import type { RoutingProvider } from './routing.js';
+import { missingPostcodesText, stopsMissingPostcode } from './postcodes.js';
 
 const id = z.string().trim().min(1).max(200);
 const date = z.string().datetime();
@@ -63,7 +64,10 @@ export function snapshotRouting(provider: RoutingProvider | null, entries: Routi
     calculateMultiStopRoute: (stops, options) => call('calculateMultiStopRoute', [stops, options]) as ReturnType<RoutingProvider['calculateMultiStopRoute']>
   };
 }
-function validateStops(stops: Array<z.infer<typeof stopSchema>>) {
+function validateStops(stops: Array<z.infer<typeof stopSchema>>, newTour = false) {
+  // A tour the assistant creates is all new stops: each needs its postcode (owner, 02.12.2026).
+  const noPostcode = newTour ? stopsMissingPostcode(stops) : [];
+  if (noPostcode.length) throw new AssistantError(missingPostcodesText(noPostcode));
   for (const s of stops) {
     if (s.serviceMaxMinutes < s.serviceMinMinutes) throw new AssistantError('Максимальная стоянка меньше минимальной.');
     if ((s.latitude === undefined) !== (s.longitude === undefined)) throw new AssistantError('Нужны обе координаты.');
@@ -110,7 +114,7 @@ export function createDispatcherDependencies(db: PrismaClient, routing: RoutingP
         const dry = services(dryDb, snapshotRouting(routing, entries));
         let data: Record<string, unknown>;
         if (action === 'CREATE_TOUR') {
-          const parsed = tourSchema.parse(input); validateStops(parsed.stops);
+          const parsed = tourSchema.parse(input); validateStops(parsed.stops, true);
           const stops = parsed.stops.map((stop, index) => ({ ...stop, sequence: stop.sequence ?? index + 1 }));
           data = { ...parsed, stops };
           await dry.tours.createTour({ ...parsed, stops, vehicleId });
@@ -159,7 +163,7 @@ export function createDispatcherDependencies(db: PrismaClient, routing: RoutingP
       if (action === 'CREATE_VEHICLE') return new VehicleService(client).create(vehicleSchema.parse(input));
       if (!vehicleId) throw new AssistantError('Выберите машину.');
       if (action === 'CREATE_TOUR') {
-        const data = tourSchema.parse(input.data); validateStops(data.stops);
+        const data = tourSchema.parse(input.data); validateStops(data.stops, true);
         return s.tours.createTour({ ...data, vehicleId, stops: data.stops.map((stop, index) => ({ ...stop, sequence: stop.sequence ?? index + 1 })) });
       }
       if (action === 'LOADED' || action === 'UNLOADED') {

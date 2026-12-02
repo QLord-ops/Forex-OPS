@@ -472,6 +472,8 @@ export interface AddressResolution extends GeocodeResult {
     rationale: string
     sourceUrls: string[]
   }>
+  /** The postcode the address was searched with; a source other than PRINTED means OPS found it (owner, 02.12.2026). */
+  postcode?: { postalCode: string; source: 'PRINTED' | 'DOCUMENT' | 'ADDRESS_BOOK' | 'RULE' | 'REGISTER' | 'GEOCODER' }
 }
 
 export interface AppointmentAnalysis {

@@ -28,7 +28,8 @@ async function fixture(arrived = false) {
   const route = vi.spyOn(routing, 'calculateRoute');
   return { vehicle, tour, load, unload, leg, route, service: new ReplanningService(asAppDatabase(db), routing) };
 }
-const replacement = { type: 'UNLOAD' as const, address: 'Kassel', latitude: 51.3, longitude: 9.5, appointmentAt: null };
+// A new stop carries its postcode (owner, 02.12.2026).
+const replacement = { type: 'UNLOAD' as const, address: '34117 Kassel', latitude: 51.3, longitude: 9.5, appointmentAt: null };
 it('applies atomically without network; keeps completed stops, revision, and queue transfers', async () => {
   const f = await fixture();
   const queued = await db.tour.create({ data: { vehicleId: f.vehicle.id, orderNumber: 'R2', status: 'QUEUED', previousTourId: f.tour.id, queueIndex: 1 } });
@@ -105,7 +106,7 @@ it('a background traffic refresh between preview and apply does not void the pre
   await db.vehicle.update({ where: { id: f.vehicle.id }, data: { operationVersion: { increment: 1 } } });
   await db.operationEvent.create({ data: { vehicleId: f.vehicle.id, tourId: f.tour.id, type: 'TRAFFIC_REFRESH', payloadJson: '{}' } });
   const result = await f.service.apply(f.tour.id, { previewId: preview.id, version: 0 }, now);
-  expect(result.stops.at(-1)).toMatchObject({ address: 'Kassel' });
+  expect(result.stops.at(-1)).toMatchObject({ address: '34117 Kassel' });
 });
 
 it('a changed stop still voids the preview', async () => {
@@ -148,6 +149,12 @@ async function queue(f: Awaited<ReturnType<typeof fixture>>) {
   return { middle, pick, drop, last, far };
 }
 
+it('a new stop without a postcode is not planned (owner, 02.12.2026)', async () => {
+  const f = await fixture();
+  await expect(f.service.preview(f.tour.id, { version: 0, futureStops: [{ ...replacement, address: 'Kassel' }] }, now))
+    .rejects.toMatchObject({ statusCode: 409, message: 'Точка 1: в адресе нет индекса (5 цифр).' });
+});
+
 it('a tour waiting in the queue is edited like the running one, in the middle of the queue too (owner, 26.11)', async () => {
   const f = await fixture();
   const q = await queue(f);
@@ -161,7 +168,7 @@ it('a tour waiting in the queue is edited like the running one, in the middle of
   await f.service.apply(q.middle.id, { previewId: preview.id, version: 0 }, now);
 
   const stops = await db.stop.findMany({ where: { tourId: q.middle.id }, orderBy: { sequence: 'asc' } });
-  expect(stops.map(s => s.address)).toEqual(['Bremen', 'Kassel']);
+  expect(stops.map(s => s.address)).toEqual(['Bremen', '34117 Kassel']);
   expect(await db.stop.findUnique({ where: { id: q.drop.id } })).toBeNull();
   const own = await db.leg.findMany({ where: { tourId: q.middle.id } });
   expect(own.map(l => [l.fromStopId, l.toStopId])).toEqual([[f.unload.id, q.pick.id], [q.pick.id, stops[1].id]]);

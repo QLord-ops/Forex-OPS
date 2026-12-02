@@ -42,6 +42,29 @@ export function townOf(address?: string | null, city?: string | null): string | 
   return null;
 }
 
+type CityField = string | null | undefined | { postalCode?: string | null; name?: string | null };
+const cityText = (city: CityField) => typeof city === 'object' && city ? [city.postalCode, city.name].filter(Boolean).join(' ') : city ?? null;
+
+/** Stops (by number, 1-based) that are new, or whose place changed against the saved ones, and print no postcode. */
+export function stopsMissingPostcode(stops: Array<{ id?: string | null; address: string; city?: CityField }>, saved: Array<{ id: string; address: string; city: string | null }> = []): number[] {
+  return stops.flatMap((stop, index) => {
+    const city = cityText(stop.city);
+    const before = stop.id ? saved.find((item) => item.id === stop.id) : undefined;
+    const unchanged = before && before.address.trim() === stop.address.trim() && (before.city ?? '').trim() === (city ?? '').trim();
+    return unchanged || postcodeOf(stop.address, city) ? [] : [index + 1];
+  });
+}
+
+export function missingPostcodesText(numbers: number[]): string {
+  return numbers.length === 1 ? `Точка ${numbers[0]}: в адресе нет индекса (5 цифр).` : `Точки ${numbers.join(', ')}: в адресе нет индекса (5 цифр).`;
+}
+
+/** A new stop, or one whose place changed, is saved only with its postcode (owner, 02.12.2026); old untouched ones may wait. */
+export function requirePostcodes(stops: Parameters<typeof stopsMissingPostcode>[0], saved: Parameters<typeof stopsMissingPostcode>[1] = []): void {
+  const missing = stopsMissingPostcode(stops, saved);
+  if (missing.length) throw Object.assign(new Error(missingPostcodesText(missing)), { statusCode: 400 });
+}
+
 /** The dispatcher's reading of a postcode OPS could not settle. */
 export function postcodeMissingText(answer: { reason: 'NO_TOWN' | 'NOT_FOUND' | 'AMBIGUOUS' | 'UNAVAILABLE'; candidates: string[] }, label: string): string {
   if (answer.reason === 'NO_TOWN') return `У точки «${label}» нет ни индекса, ни города — впишите адрес с индексом.`;

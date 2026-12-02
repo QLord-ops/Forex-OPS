@@ -24,7 +24,7 @@ import {
 import { OsrmRoutingProvider, RoutingError, RoutingService } from "./services/routing.js";
 import { geocodePrecisions, resolveAddressWithFallback, useAddressDefaults } from "./services/address-resolution.js";
 import { POSTCODE_SOURCE_TEXT, PostcodeFinder } from "./services/postcode-finder.js";
-import { postcodeMissingText, postcodeOf, townOf, withPostcode } from "./services/postcodes.js";
+import { postcodeMissingText, postcodeOf, requirePostcodes, townOf, withPostcode } from "./services/postcodes.js";
 import { OpenPlzChecker, TomTomPlaceSearch } from "./services/address-check.js";
 import { BudgetedAddressResearcher } from "./services/address-research.js";
 import { validateXlsxArchive } from "./services/xlsx-validation.js";
@@ -1443,6 +1443,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   app.post("/tours", async (request, reply) => {
     const input = createTourSchema.parse(request.body);
+    requirePostcodes(input.stops);
     const tour = await tourService.createTour(input, auditActor(request));
     await rememberAddresses(tour.id, request);
     return reply.status(201).send(await enrichTourLive(tour));
@@ -1450,6 +1451,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   app.post("/imports/tours/confirm", { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const { importAttemptId, importFingerprint, documentId, ...input } = confirmImportedTourSchema.parse(request.body);
+    requirePostcodes(input.stops);
     const customerId = documentId ? (await orderDocuments.get(documentId).catch(() => null))?.customerId ?? null : null;
     const result = await tourService.createImportedTour({ ...input, customerId }, { importAttemptId, importFingerprint }, auditActor(request));
     if (result.created) {
@@ -1471,6 +1473,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
       tour: createTourSchema.omit({ vehicleId: true }).extend({ documentId: documentIdSchema })
     }).parse(request.body);
     const { documentId, ...tourInput } = input.tour;
+    requirePostcodes(tourInput.stops);
     const customerId = documentId ? (await orderDocuments.get(documentId).catch(() => null))?.customerId ?? null : null;
     const result = await tourService.createTourForNewVehicle({ vehicle: input.vehicle, tour: { ...tourInput, customerId } }, auditActor(request));
     if (documentId) await attachDocument(documentId, result.tour.id, result.vehicle.id, tourInput, request);
@@ -1538,6 +1541,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
     const { id } = z.object({ id: z.string() }).parse(request.params);
     const body = patchTourSchema.parse(request.body);
     const before = "status" in body ? [] : await prisma.stop.findMany({ where: { tourId: id, completedAt: null }, select: { id: true, company: true, address: true, city: true, latitude: true, longitude: true } });
+    if (!("status" in body)) requirePostcodes(body.stops, await prisma.stop.findMany({ where: { tourId: id }, select: { id: true, address: true, city: true } }));
     const tour = "status" in body
       ? await tourService.cancelTour(id, body.version, new Date(), auditActor(request))
       : await tourService.updateFutureTour(id, body, auditActor(request));

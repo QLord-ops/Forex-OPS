@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Coordinate, CurrentPosition, RouteResult } from '../domain.js';
 import type { RoutingProvider } from './routing.js';
 import { resolveAddressWithFallback } from './address-resolution.js';
+import { missingPostcodesText, stopsMissingPostcode } from './postcodes.js';
 import { calculateSimulatedDuration } from './simulation.js';
 import { shareTerminAtSamePlace } from './termin-groups.js';
 import { TourService, snapshotVehicleClock, rebaseActiveLeg, withoutDrawnRoute } from './tours.js';
@@ -105,6 +106,8 @@ export class ReplanningService {
       if (first.id !== arrived.id || first.type !== arrived.type || first.address !== arrived.address || (first.latitude !== undefined && first.latitude !== arrived.latitude) || (first.longitude !== undefined && first.longitude !== arrived.longitude) || (first.appointmentAt ?? null) !== (arrived.appointmentAt?.toISOString() ?? null)) throw new ReplanConflict('Подтверждённую текущую точку нельзя изменить или удалить.');
     }
     if ((completed.some(s => s.type === 'LOAD') || input.futureStops.some(s => s.type === 'LOAD')) && !input.futureStops.some(s => s.type === 'UNLOAD')) throw new ReplanConflict('Необходимую выгрузку нужно сохранить.');
+    const noPostcode = stopsMissingPostcode(input.futureStops, pending);
+    if (noPostcode.length) throw new ReplanConflict(missingPostcodesText(noPostcode));
     const position = await this.getPosition(vehicle.id, now);
     const origin = input.origin ?? position.position ?? completed.at(-1) ?? null;
     if (origin && (!Number.isFinite(origin.latitude) || Math.abs(origin.latitude) > 90 || !Number.isFinite(origin.longitude) || Math.abs(origin.longitude) > 180)) throw new ReplanConflict('Некорректная позиция.');
