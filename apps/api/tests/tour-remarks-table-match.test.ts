@@ -16,6 +16,36 @@ async function read(tourRemarks: string, rows: Row[]) {
   return (await importPdfPreview(Buffer.from("%PDF-1.7"), "auftrag.pdf", { apiKey: "test-key", fetchImpl })).drafts[0]!;
 }
 
+// Tour 20569958 (02.12.2026): «Avis» introduces delivery notice numbers; München was read as the town «Avis».
+describe("«Avis» numbers after a place", () => {
+  const MUENCHEN = { company: "MAN Truck & Bus AG", address: "Dachauer Straße 667, D 80995 München", city: "München", type: "LOAD" as const };
+  const DACHAU = { company: "MAN Truck & Bus AG", address: "Max-Planck-Straße 1, D 85221 Dachau", city: "Dachau", type: "LOAD" as const };
+  const LINAMAR = { company: "Linamar Casting Solutions Leipzig GmbH", address: "Georg-Fischer-Str. 2, D 04249 Leipzig", city: "Leipzig" };
+
+  it("«_MAN München Avis 643374+64593+MAN Dachau Avis 64490+64625 für divers»: two MAN plants with their numbers, then the Abteilung", async () => {
+    const draft = await read("_MAN München Avis 643374+64593+MAN Dachau Avis 64490+64625 für divers", [DACHAU, MUENCHEN, LINAMAR]);
+    expect(draft.stops.map((stop) => [stop.type, stop.address, stop.city])).toEqual([
+      ["LOAD", "Dachauer Straße 667, D 80995 München", "München"],
+      ["LOAD", "Max-Planck-Straße 1, D 85221 Dachau", "Dachau"],
+      ["UNLOAD", "Rudolf-Diesel-Straße 2, 14974 Ludwigsfelde", "Ludwigsfelde"]
+    ]);
+    expect(draft.stops[0]!.referenceNumbers).toEqual(expect.arrayContaining(["643374", "64593"]));
+    expect(draft.stops[1]!.referenceNumbers).toEqual(expect.arrayContaining(["64490", "64625"]));
+    expect(draft.stops.some((stop) => stop.city === "Avis")).toBe(false);
+  });
+
+  it("a number alone after «+» belongs to the place before it", () => {
+    expect(splitTourRemarkParts("_MAN München Avis 643374+64593+MAN Dachau Avis-Nr. 64490+64625")).toEqual([
+      { label: "_MAN München", references: ["643374", "64593"], cargo: null },
+      { label: "MAN Dachau", references: ["64490", "64625"], cargo: null }
+    ]);
+  });
+
+  it("a bracket with digits is the gate, words after a dash are a note", () => {
+    expect(splitTourRemarkParts("VW Hannover (H02/U4) - anladen")).toEqual([{ label: "VW Hannover", references: ["H02/U4"], cargo: null, note: "anladen" }]);
+  });
+});
+
 const DAIMLER = { company: "Daimler Buses GmbH", address: "Otto-Renner-Str. 40, D 89231 Neu-Ulm", city: "Neu-Ulm" };
 const PESTER = { company: "Pester Pac", address: "Haupstrasse 50, D 87787 Wolfertschwenden", city: "Wolfertschwenden" };
 const codes = (draft: { warnings: Array<{ code: string }> }) => draft.warnings.map((warning) => warning.code);

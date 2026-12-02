@@ -93,3 +93,66 @@ export function withPostcode(address: string, postalCode: string, city?: string 
   }
   return parts.length ? `${parts.join(', ')}, ${postalCode}` : postalCode;
 }
+
+// Legal forms that end a company name written before the street: «… GmbH Büttenstraße 4», «… AG Max-Planck-Straße 1».
+const LEGAL_FORM = /^(?:gmbh|ag|se|kg|kgaa|mbh|ug|ohg|gbr|ek|co|ltd|bv|sa|sro)$/u;
+
+/**
+ * «Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau» → «Büttenstraße 4 D 08058 Zwickau»: the company
+ * written before the street belongs in the company field, not in the address. An address without one stays as it is.
+ */
+export function withoutCompany(address: string, company?: string | null): string {
+  const text = address.trim();
+  const segments = text.split(',').map((part) => part.trim());
+  const first = segments[0] ?? '';
+  const legalAt = (words: string[]) => words.reduce((at, word, index) => (LEGAL_FORM.test(fold(word).replace(/\s+/g, '')) ? index : at), -1);
+  // «Schnellecke GmbH, Büttenstraße 4, …»: the first part is the company alone.
+  if (segments.length > 1 && !/\d/.test(first) && (legalAt(first.split(/\s+/)) >= 0 || (company && fold(first) === fold(company)))) return segments.slice(1).join(', ');
+  const words = first.split(/\s+/);
+  const named = company ? fold(company).split(' ').filter(Boolean) : [];
+  let cut = named.length && words.length > named.length && named.every((word, index) => fold(words[index] ?? '') === word) ? named.length : -1;
+  if (cut < 0) { const at = legalAt(words); cut = at >= 0 ? at + 1 : -1; }
+  if (cut <= 0 || !/\d/.test(words.slice(cut).join(' '))) return text;
+  return [words.slice(cut).join(' '), ...segments.slice(1)].join(', ');
+}
+
+/** «Firma GmbH Büttenstraße 4 D 08058 Zwickau» → «Büttenstraße 4»: the street with its house number, nothing around it. */
+export function streetPartOf(address: string, company?: string | null): string {
+  const text = withoutCompany(address, company).replace(PREFIX, '');
+  const code = /\b\d{5}\b/.exec(text);
+  const head = (code ? text.slice(0, code.index) : text).split(',').map((part) => part.trim()).filter(Boolean);
+  return (head.find((part) => /\d/.test(part)) ?? head[0] ?? '').trim();
+}
+
+/**
+ * What a confirmed place teaches: its street, postcode and the town printed after the postcode. Nothing when the street
+ * has no house number, or the stop's town field names another town than the address (owner, 02.12.2026: «MAN München
+ * Avis» was learned with the town «Avis» and a Dachau street, and gave München the Dachau address).
+ */
+export function placeLesson(address: string, company?: string | null, city?: string | null): { street: string; postalCode: string; city: string | null } | null {
+  const postalCode = postcodeOf(address, city);
+  const street = streetPartOf(address, company);
+  if (!postalCode || !street || !/\d/.test(street) || street.includes(postalCode)) return null;
+  const printed = postcodeOf(address) ? townOf(address) : null;
+  const named = city?.trim() ? townOf(null, city) : null;
+  if (printed && named && !sameTownName(printed, named)) return null;
+  return { street, postalCode, city: printed ?? named };
+}
+
+/**
+ * «Büttenstraße 4» and «08058 Zwickau» → «Büttenstraße 4, 08058 Zwickau». An address that already prints its postcode
+ * keeps it as it is, one that names the town gets only the postcode: the town is never written twice.
+ */
+export function placeAddress(address: string, town: string | null | undefined): string {
+  const text = address.trim();
+  const place = (town ?? '').trim();
+  if (!place) return text;
+  if (!text) return place;
+  if (postcodeOf(text)) return text;
+  const name = townOf(null, place);
+  if (name && ` ${fold(text)} `.includes(` ${fold(name)} `)) {
+    const code = postcodeOf(null, place);
+    return code ? withPostcode(text, code, name) : text;
+  }
+  return `${text}, ${place}`;
+}

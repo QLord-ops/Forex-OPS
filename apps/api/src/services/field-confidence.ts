@@ -54,7 +54,7 @@ export type ScoringContext = {
 
 // Notes that explain rather than doubt: a date-only stop is planned at 06:00 on purpose.
 // The warehouse address the admin keeps in the customer's line is as good as printed.
-const INFORMATIVE_WARNINGS = new Set(['DATE_ONLY', 'DEPARTMENT_ADDRESS_FROM_PROFILE']);
+const INFORMATIVE_WARNINGS = new Set(['DATE_ONLY', 'DEPARTMENT_ADDRESS_FROM_PROFILE', 'TRAILER_SWAP']);
 
 class Scorer {
   score: number;

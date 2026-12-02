@@ -39,6 +39,16 @@ describe('an Abteilung warehouse the Auftrag gives no street for', () => {
     expect(draft.warnings.map((warning) => warning.code)).toContain('DEPARTMENT_ADDRESS_FROM_PROFILE');
     expect(draft.warnings.map((warning) => warning.code)).not.toContain('DEPARTMENT_ADDRESS_NOT_FOUND');
   });
+
+  it('writes the warehouse kept with its company and without commas once: no company and no second town', async () => {
+    // Owner, 02.12.2026: «Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau, 08058 Zwickau» on the page.
+    const customer: ImportCustomerContext = { cards: [], selected: { id: 'c1', key: 'schnellecke', name: 'Schnellecke', profile: SCHNELLECKE_PROFILE.import, departments: [],
+      warehouses: [{ company: 'Schnellecke Transportlogistik GmbH', address: 'Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau', city: 'Zwickau' }] } };
+    const sese = { ...hydro, sequence: 2, type: 'UNLOAD', company: 'SESE Heilbronn', address: 'Dieselstraße 12, 74076 Heilbronn', city: 'Heilbronn', sourceExcerpt: 'SESE Heilbronn' };
+    const draft = await read({ departmentCompany: 'Schnellecke Transportlogistik GmbH', departmentCity: 'D 08058 Zwickau', departmentSourcePage: 1,
+      tourRemarks: 'Lager für SESE Heilbronn', stops: [sese] }, customer);
+    expect(draft.stops[0]).toMatchObject({ provenance: 'DEPARTMENT', company: 'Schnellecke Transportlogistik GmbH', address: 'Büttenstraße 4 D 08058 Zwickau' });
+  });
 });
 
 describe('POST /imports/pdf/preview fills in postcodes', () => {

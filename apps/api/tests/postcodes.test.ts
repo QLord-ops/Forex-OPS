@@ -3,7 +3,7 @@ import { OpenPlzChecker, type PostcodeRegister } from '../src/services/address-c
 import { applyRulesToStop, type AddressRuleRecord } from '../src/services/address-rules.js';
 import { resolveAddressWithFallback } from '../src/services/address-resolution.js';
 import { PostcodeFinder } from '../src/services/postcode-finder.js';
-import { postcodeOf, requirePostcodes, sameTownName, stopsMissingPostcode, townOf, withPostcode } from '../src/services/postcodes.js';
+import { placeAddress, placeLesson, postcodeOf, requirePostcodes, sameTownName, stopsMissingPostcode, streetPartOf, townOf, withoutCompany, withPostcode } from '../src/services/postcodes.js';
 import { RoutingError, type RoutingProvider } from '../src/services/routing.js';
 import type { KnownPlace } from '../src/services/known-places.js';
 
@@ -44,6 +44,44 @@ const register = (streets: Record<string, string[] | null>, towns: Record<string
   townPostcodes: vi.fn(async (town: string) => (town in towns ? towns[town]! : []))
 });
 const place = (extra: Partial<KnownPlace>): KnownPlace => ({ name: 'Firma', street: null, postalCode: null, city: null, latitude: 52, longitude: 10, provider: 'ops-address', ...extra });
+
+// Owner, 02.12.2026: «Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau, 08058 Zwickau» and München
+// with the Dachau address of a rule learned under the town «Avis».
+describe('the street, the town and the company of an address', () => {
+  it('takes the company written before the street out of the address', () => {
+    expect(withoutCompany('Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau', 'Schnellecke Transportlogistik GmbH')).toBe('Büttenstraße 4 D 08058 Zwickau');
+    expect(withoutCompany('MAN Truck & Bus AG Max-Planck-Straße 1 D 85221 Dachau', 'MAN Truck & Bus SE')).toBe('Max-Planck-Straße 1 D 85221 Dachau');
+    expect(withoutCompany('Schnellecke GmbH, Büttenstraße 4, 08058 Zwickau')).toBe('Büttenstraße 4, 08058 Zwickau');
+    expect(withoutCompany('Büttenstraße 4, 08058 Zwickau', 'Schnellecke')).toBe('Büttenstraße 4, 08058 Zwickau');
+    expect(withoutCompany('Werk Kassel, Tor 3, 34117 Kassel')).toBe('Werk Kassel, Tor 3, 34117 Kassel');
+  });
+
+  it('reads the street with its house number alone', () => {
+    expect(streetPartOf('Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau')).toBe('Büttenstraße 4');
+    expect(streetPartOf('Max-Planck-Straße 1, 85221 Dachau')).toBe('Max-Planck-Straße 1');
+    expect(streetPartOf('Hafenstraße 5')).toBe('Hafenstraße 5');
+  });
+
+  it('learns a place with the town printed after its postcode, never with another town in the town field', () => {
+    expect(placeLesson('MAN Truck & Bus AG Max-Planck-Straße 1 D 85221 Dachau', 'MAN Truck & Bus SE', 'Dachau')).toEqual({ street: 'Max-Planck-Straße 1', postalCode: '85221', city: 'Dachau' });
+    expect(placeLesson('MAN Truck & Bus AG Max-Planck-Straße 1 D 85221 Dachau', 'MAN Truck & Bus SE', 'Avis')).toBeNull();
+    expect(placeLesson('Lange Str. 5', null, '32469 Petershagen')).toEqual({ street: 'Lange Str. 5', postalCode: '32469', city: 'Petershagen' });
+    expect(placeLesson('Zwickau', null, '08058 Zwickau')).toBeNull();
+  });
+
+  it('writes the town once', () => {
+    expect(placeAddress('Büttenstraße 4', '08058 Zwickau')).toBe('Büttenstraße 4, 08058 Zwickau');
+    expect(placeAddress('Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau', '08058 Zwickau')).toBe('Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau');
+    expect(placeAddress('Büttenstraße 4, Zwickau', '08058 Zwickau')).toBe('Büttenstraße 4, 08058 Zwickau');
+    expect(placeAddress('Büttenstraße 4', null)).toBe('Büttenstraße 4');
+  });
+
+  it('a rule kept with the whole address as its street gives it without a second town', () => {
+    const rule: AddressRuleRecord = { pattern: 'schnellecke divers', kind: 'SITE', company: 'Schnellecke Transportlogistik GmbH', street: 'Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau',
+      postalCode: '08058', city: 'Zwickau', latitude: 50.7, longitude: 12.5, requiresTermin: false };
+    expect(applyRulesToStop({ company: 'Schnellecke', address: 'divers', city: 'divers', appointmentLocal: null }, [rule]).address).toBe('Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau');
+  });
+});
 
 describe('finding a postcode the Auftrag does not print', () => {
   it('takes the printed one without asking anybody', async () => {

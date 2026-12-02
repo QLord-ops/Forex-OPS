@@ -119,6 +119,13 @@ describe("address resolution fallback", () => {
     });
   });
 
+  it("never asks the web about a place without a town: «M1492» is a trailer, it was found near Schiphol (02.12.2026)", async () => {
+    const geocode = vi.fn(async () => { throw new RoutingError("Адрес не найден.", 404); });
+    const research = vi.fn().mockResolvedValue([{ address: "Mactanweg 3, 1437 ER Rozenburg", rationale: "-", sourceUrls: [] }]);
+    await expect(resolveAddressWithFallback({ geocode } as unknown as RoutingProvider, { address: "M1492", city: "M1492" }, { research })).rejects.toThrow();
+    expect(research).not.toHaveBeenCalled();
+  });
+
   it("prefers researched full address to a coarse city fallback", async () => {
     const geocode = vi.fn(async (query: string) => {
       if (query === "Berlin") return { label: "Berlin, Deutschland", city: "Berlin", latitude: 52.5, longitude: 13.4, provider: "nominatim" };

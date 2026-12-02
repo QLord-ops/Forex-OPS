@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { addressSearchText } from './address-book.js';
 import { writeAuditLog, type AuditActor } from './audit-log.js';
 import { streetKey } from './known-places.js';
+import { streetPartOf } from './postcodes.js';
 
 export const OWN_SOURCE = 'OPS';
 // The fleet's own yard: it is a stop of many tours and must never be remembered under a customer's name.
@@ -32,7 +33,7 @@ export function ownAddressOf(stop: RememberedStop): OwnAddress | null {
   const provider = (stop.geocodeProvider ?? '').toLowerCase();
   if (provider.startsWith('openai-web')) return null;
   if (stop.geocodePrecision !== 'EXACT' && !TRUSTED_PROVIDERS.has(provider)) return null;
-  const street = address.split(',')[0].trim();
+  const street = streetPartOf(address, name);
   const postalCode = address.match(/\b\d{5}\b/)?.[0];
   const key = streetKey(street);
   if (!key || !postalCode) return null;

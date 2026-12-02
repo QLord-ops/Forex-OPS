@@ -24,7 +24,7 @@ import {
 import { OsrmRoutingProvider, RoutingError, RoutingService } from "./services/routing.js";
 import { geocodePrecisions, resolveAddressWithFallback, useAddressDefaults } from "./services/address-resolution.js";
 import { POSTCODE_SOURCE_TEXT, PostcodeFinder } from "./services/postcode-finder.js";
-import { postcodeMissingText, postcodeOf, requirePostcodes, townOf, withPostcode } from "./services/postcodes.js";
+import { placeLesson, postcodeMissingText, postcodeOf, requirePostcodes, townOf, withPostcode } from "./services/postcodes.js";
 import { OpenPlzChecker, TomTomPlaceSearch } from "./services/address-check.js";
 import { BudgetedAddressResearcher } from "./services/address-research.js";
 import { validateXlsxArchive } from "./services/xlsx-validation.js";
@@ -162,10 +162,9 @@ async function learnAddressRules(stops: Array<{ learnLabel?: string | null; comp
     if (!stop.learnLabel || stop.latitude === undefined || stop.longitude === undefined || !/\d/.test(stop.address)) continue;
     if (stop.geocodePrecision && stop.geocodePrecision !== "EXACT" && stop.geocodePrecision !== "STREET") continue;
     // A place is learned only with its postcode: without one it may stand for a namesake town (owner, 02.12.2026).
-    const postalCode = postcodeOf(stop.address, stop.city);
-    if (!postalCode) continue;
-    const street = stop.address.split(",")[0]?.trim() || null;
-    await addressRules.learn({ sourceLabel: stop.learnLabel, company: stop.company?.trim() || null, street, postalCode, city: stop.city ?? null,
+    const lesson = placeLesson(stop.address, stop.company, stop.city);
+    if (!lesson) continue;
+    await addressRules.learn({ sourceLabel: stop.learnLabel, company: stop.company?.trim() || null, ...lesson,
       latitude: stop.latitude, longitude: stop.longitude }, actor).catch(() => undefined);
   }
 }

@@ -11,7 +11,7 @@ import { extractPdfText, hasTextLayer, pagesAsText, type PdfText } from "./pdf-t
 import { BUILT_IN_RULES } from "./address-rules.js";
 import { decodeCityCode, looksLikeCityCode } from "./route-decoding.js";
 import { streetKey } from "./termin-groups.js";
-import { postcodeOf as printedPostcode, sameTownName, withPostcode } from "./postcodes.js";
+import { placeAddress, postcodeOf as printedPostcode, sameTownName, townOf as townOfPlace, withoutCompany, withPostcode } from "./postcodes.js";
 
 // The reading runs as a background job, so the model may take minutes; this only stops a request that will never answer.
 export const DEFAULT_TIMEOUT_MS = 240_000;
@@ -82,12 +82,13 @@ export function modelAnswerOf(payload: unknown): { payload: unknown; answer: unk
   }
 }
 const ROUTE_SYNTAX =
-  "Interpret Tourbemerkung as German route syntax: every location before the first 'für' (or an arrow '-->', '->', '→', or 'nach') is a LOAD in written order, and every location after it is an UNLOAD in written order. A '+', ',' or 'und' separates additional stops of the same type on that side; '&' joins companies that share the city written after the last of them ('Seifert & BLG Bremen' = Seifert in Bremen and BLG in Bremen, two separate stops). One stop per company, city and operation: several table rows or addresses of the same company in the same city with the same operation are one stop. When the truck unloads at a place and also loads there (for example the empties, Leergut, collected at the plant it delivers to), output two stops with that address, first the UNLOAD and then the LOAD, each with the Termin printed for it. Example: 'Hydro Crimmitschau + Voestalpine Schmölln für VW Braunschweig' means exactly 1) LOAD Hydro Crimmitschau, 2) LOAD Voestalpine Schmölln, 3) UNLOAD VW Braunschweig. A trailing parenthetical place after a destination is supplementary information, not the city: 'für Rudolph Großmehring (Győr)' means company Rudolph in city Großmehring. ";
+  "Interpret Tourbemerkung as German route syntax: every location before the first 'für' (or an arrow '-->', '->', '→', or 'nach') is a LOAD in written order, and every location after it is an UNLOAD in written order. A '+', ',' or 'und' separates additional stops of the same type on that side; '&' joins companies that share the city written after the last of them ('Seifert & BLG Bremen' = Seifert in Bremen and BLG in Bremen, two separate stops). One stop per company, city and operation: several table rows or addresses of the same company in the same city with the same operation are one stop. When the truck unloads at a place and also loads there (for example the empties, Leergut, collected at the plant it delivers to), output two stops with that address, first the UNLOAD and then the LOAD, each with the Termin printed for it. Example: 'Hydro Crimmitschau + Voestalpine Schmölln für VW Braunschweig' means exactly 1) LOAD Hydro Crimmitschau, 2) LOAD Voestalpine Schmölln, 3) UNLOAD VW Braunschweig. A trailing parenthetical place after a destination is supplementary information, not the city: 'für Rudolph Großmehring (Győr)' means company Rudolph in city Großmehring. A bracket with digits next to a place is its gate or unloading zone ('VW Hannover (H02/U4)': references H02/U4, city Hannover), and words after a dash at the end of a place are a note for that stop ('VW Hannover - anladen': city Hannover, note 'anladen'). ";
 const ROUTE_SOURCE_RULE =
   "Never add a city merely because it appears in a table, direct-delivery note or address block. If the same loading or unloading location appears in several rows or pages, return exactly one stop for it and combine its supported references and notes. Tourbemerkung determines stop type and order; table rows, Abteilung and address blocks only provide the matching full postal address and stop details. ";
 const ROUTE_DETAILS_RULE =
   "Every unloading location named in Tourbemerkung is its own UNLOAD stop with the receiver's printed postal address (Empfänger, Entladestelle, direct-delivery receiver); never put that address only into the instructions of a loading stop. " +
-  "Abbreviations: 'MB' is Mercedes-Benz, so 'MB Düsseldorf' is the Mercedes-Benz AG plant (Werk) in Düsseldorf printed as Absender or Abladestelle; 'VW' is Volkswagen. Codes written next to a place ('MB Düsseldorf 477339 070A & 070D': the Sendungsnummer suffix 477339, the Abladestelle or Entladezone codes 070A and 070D) are registration references of that stop: put them into its referenceNumbers, never into company, address or city, and never make a stop out of a code alone. 'LG' or 'Leergut' (empties) and 'VG' or 'Vollgut' describe the cargo, never a place: mention them in the stop instructions. All warnings must be written in Russian.";
+  "Abbreviations: 'MB' is Mercedes-Benz, so 'MB Düsseldorf' is the Mercedes-Benz AG plant (Werk) in Düsseldorf printed as Absender or Abladestelle; 'VW' is Volkswagen. Codes written next to a place ('MB Düsseldorf 477339 070A & 070D': the Sendungsnummer suffix 477339, the Abladestelle or Entladezone codes 070A and 070D) are registration references of that stop: put them into its referenceNumbers, never into company, address or city, and never make a stop out of a code alone. 'LG' or 'Leergut' (empties) and 'VG' or 'Vollgut' describe the cargo, never a place: mention them in the stop instructions. 'Avis' (also 'Avis-Nr.') introduces the delivery notice numbers of the place before it: '_MAN München Avis 643374+64593' is one LOAD at MAN in München with references 643374 and 64593 — 'Avis' is never a city, and a number alone after '+' is a reference of the place before it, never a stop. " +
+  "Trailer swap: letters directly followed by digits ('M1492', 'AB3222') is a trailer number, and 'TY', 'Traileryard', 'Trailer Yard' or 'vorladen' name the trailer yard where the driver swaps the trailer. 'M1492 für VW Hannover' means 1) LOAD at the trailer yard: take the table row of the Traileryard (for example the Absender 'Traileryard Zwickau, Büttenstraße 4, D 08058 Zwickau'), or the address printed under Abteilung when no such row exists, with the instruction 'Смена прицепа в Trailer Yard: взять M1492'; 2) UNLOAD at VW Hannover. A trailer number is never a company, an address or a city, and is never geocoded. All warnings must be written in Russian.";
 // A Zwickau Auftrag prints no street under Abteilung; the model once borrowed the carrier's own (Mühlenweg 78, Bovenden).
 const DEPARTMENT_ADDRESS_RULE =
   "departmentAddress is only the street, postcode and city printed inside the Abteilung block itself; when that block prints no street, departmentAddress is null and departmentCity still names its town. The transport company that receives the order (Frachtführer, Auftragnehmer, Spediteur, Unternehmer, the addressee of the Auftrag) is never the Abteilung: copy its street, postcode and city into carrierAddress and never into departmentAddress or a stop.";
@@ -377,7 +378,7 @@ export function tourRemarksRouteRule(profile: ImportProfile = SCHNELLECKE_PROFIL
   const quoted = words.map((word) => `'${word}'`).join(", ");
   const example = departments.length ? ` (for example ${departments.slice(0, 3).map((department) => promptValue(department, 80)).join(" or ")})` : "";
   const vorladen = words.some((word) => normalizeRouteText(word) === "vorladen")
-    ? "'vorladen' or 'vorladen/Lager' on the loading side is an operational instruction meaning LOAD at the complete postal address printed under Abteilung. "
+    ? "'vorladen' or 'vorladen/Lager' on the loading side is an operational instruction: the driver swaps to a pre-loaded trailer at the trailer yard, a LOAD at the Traileryard row of the table or, without one, at the complete postal address printed under Abteilung. "
     : "";
   const warehouse = words.length
     ? `${vorladen}The warehouse words ${quoted} on either side always mean the warehouse of the Abteilung${example}, never a town: on the loading side a LOAD, on the unloading side an UNLOAD, both at the complete postal address printed under Abteilung. Never create a city or company named ${quoted} and never geocode these words as a place. Return only locations explicitly named in Tourbemerkung, except these Abteilung rules. `
@@ -815,6 +816,7 @@ export function finishModelAnswer(answer: unknown, context: {
             city: draft.departmentCity,
             sourcePage: draft.departmentSourcePage,
             carrierAddress: draft.carrierAddress,
+            trailerPlate: draft.trailerPlate,
             warehouses: context.customer?.selected?.warehouses ?? []
           }, learned)
         : mergeSamePlaceRows(orderedStops.map((stop) => withLearnedStopType(stop, learned)));
@@ -949,15 +951,19 @@ type TourRemarkStop = {
   type: "LOAD" | "UNLOAD";
   label: string;
   cityHint: string;
-  addressSource: "TOUR_REMARKS" | "DEPARTMENT";
+  addressSource: "TOUR_REMARKS" | "DEPARTMENT" | "TRAILER_YARD";
   references: string[];
   cargo: string | null;
   /** "Lager --> VW SZ --> Lager": the truck loads again at this unloading place. */
   thenLoad?: boolean;
   /** "87 Wolfertschwenden": the postcode of the place starts with 87. */
   postalPrefix?: string | null;
+  /** «M1492 für …», «TY», «vorladen»: the driver swaps the trailer at the trailer yard (owner, 02.12.2026). */
+  trailerSwap?: { trailer: string | null };
+  /** «VW Hannover - anladen»: words after a dash belong to the stop's note, not to its place. */
+  note?: string | null;
 };
-type TourRemarkPart = { label: string; references: string[]; cargo: string | null; postalPrefix?: string | null };
+type TourRemarkPart = { label: string; references: string[]; cargo: string | null; postalPrefix?: string | null; trailerSwap?: { trailer: string | null }; note?: string | null };
 type ReconciledStop = ParsedStop & { provenance?: StopProvenance; aliasApplied?: boolean; samePlaceAsPrevious?: boolean; postalPrefix?: string };
 type DepartmentDetails = {
   company: string | null;
@@ -968,6 +974,8 @@ type DepartmentDetails = {
   carrierAddress?: string | null;
   /** The customer's warehouses as the admin entered them in its lines. */
   warehouses?: Array<{ company: string | null; address: string; city: string | null }>;
+  /** The trailer printed in the Auftrag header, to compare with a trailer number in the Tourbemerkung. */
+  trailerPlate?: string | null;
 };
 
 // Loading side and unloading side: "A für B", "A --> B", "A -> B", "A → B", "A nach B".
@@ -1027,16 +1035,22 @@ export function parseTourRemarksRoute(tourRemarks: string | null, learned: Learn
   const legs = tourRemarks.slice(match.index + match[0].length).split(ROUTE_ARROWS).map((leg) => splitTourRemarkParts(leg, learned));
   const unloads = legs.flatMap((leg, index) => leg.map((part) => ({ ...part, thenLoad: index < legs.length - 1 && leg.length === 1 })));
   if (!loads.length || !unloads.length) return null;
-  const toStop = (type: "LOAD" | "UNLOAD") => (part: TourRemarkPart & { thenLoad?: boolean }): TourRemarkStop => ({
-    type,
-    label: part.label,
-    cityHint: isDepartmentLabel(part.label, learned) ? "" : lastRouteToken(part.label),
-    addressSource: isDepartmentLabel(part.label, learned) ? "DEPARTMENT" as const : "TOUR_REMARKS" as const,
-    references: part.references,
-    cargo: part.cargo,
-    ...(part.postalPrefix ? { postalPrefix: part.postalPrefix } : {}),
-    ...(part.thenLoad && !isDepartmentLabel(part.label, learned) ? { thenLoad: true } : {})
-  });
+  const toStop = (type: "LOAD" | "UNLOAD") => (part: TourRemarkPart & { thenLoad?: boolean }): TourRemarkStop => {
+    const yard = Boolean(part.trailerSwap);
+    const warehouse = !yard && isDepartmentLabel(part.label, learned);
+    return {
+      type,
+      label: part.label || (yard ? "Trailer Yard" : ""),
+      cityHint: yard || warehouse ? "" : lastRouteToken(part.label),
+      addressSource: yard ? "TRAILER_YARD" as const : warehouse ? "DEPARTMENT" as const : "TOUR_REMARKS" as const,
+      references: part.references,
+      cargo: part.cargo,
+      ...(part.postalPrefix ? { postalPrefix: part.postalPrefix } : {}),
+      ...(part.thenLoad && !warehouse && !yard ? { thenLoad: true } : {}),
+      ...(part.trailerSwap ? { trailerSwap: part.trailerSwap } : {}),
+      ...(part.note ? { note: part.note } : {})
+    };
+  };
   const route = [...loads.map(toStop("LOAD")), ...unloads.map(toStop("UNLOAD"))];
   const merged = new Map<string, TourRemarkStop>();
   // One stop per company and city: "Seifert Bremen" and "BLG Bremen" are two stops, a repeated "BLG Bremen" is one.
@@ -1063,6 +1077,17 @@ export function splitTourRemarkStops(value: string, learned: LearnedImportRules 
 // Registration codes written next to a place: the Sendungsnummer suffix "477339", Abladestelle/Entladezone "070A".
 const REFERENCE_TOKEN = /^(?:\d{4,}|\d{2,}[A-Z]{1,2})$/iu;
 const SHORT_PLACE_CODE = /^\d{2,3}$/u;
+// «M1492», «AB3222»: letters before the digits are a trailer number, never a place (owner, 02.12.2026).
+const TRAILER_NUMBER = /^\p{Lu}{1,3}-?\d{3,5}$/u;
+// The driver swaps the trailer at the trailer yard: «TY», «Traileryard», and «vorladen» — a pre-loaded trailer waits there.
+const TRAILER_YARD_WORDS = new Set(["ty", "traileryard", "vorladen"]);
+// «Avis 643374»: the delivery notice of the place, its numbers are references and the word is never the town.
+const REFERENCE_MARKERS = new Set(["avis", "avisnr", "avisnummer"]);
+
+/** «Trailer Yard», «Trailer-Yard» and «TY» name one place. */
+function withYardWord(text: string): string {
+  return text.replace(/\btrailer[\s-]*yard\b/giu, "Traileryard");
+}
 
 /**
  * "MB Düsseldorf 477339 070A" → place "MB Düsseldorf", references 477339 and 070A; "070D LG" → no place, reference
@@ -1073,13 +1098,26 @@ function tourRemarkLabelParts(member: string, learned: LearnedImportRules): Tour
   const references: string[] = [];
   let cargo: string | null = null;
   let postalPrefix: string | null = null;
-  const parts = member.split(/\s+/).filter(Boolean);
+  let trailer: string | null = null;
+  let yard = false;
+  // «VW Hannover (H02/U4) - anladen»: what follows a dash is a note, a bracket with digits is the gate or zone code.
+  const [placeText = "", ...noteParts] = withYardWord(member).split(/\s+[-–]+\s+|\s+[-–]+$/u);
+  const note = noteParts.join(" - ").trim() || null;
+  const place = placeText.replace(/\(([^)]*\d[^)]*)\)/gu, (_, code: string) => { references.push(code.trim().toLocaleUpperCase("de-DE")); return " "; });
+  // «vorladen/Lager» is two words of one place.
+  const parts = place.split(/\s+/).flatMap((word) => (/^\p{L}+\/\p{L}+$/u.test(word) ? word.split("/") : [word])).filter(Boolean);
+  let marker = false;
   for (const [index, raw] of parts.entries()) {
     const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
     if (!word) continue;
+    const key = normalizeRouteText(word);
+    // «Avis 643374», «Avis-Nr. 643374»: the word and its «Nr» go, the numbers stay as references.
+    if (REFERENCE_MARKERS.has(key.replace(/\s+/g, "")) || (marker && /^nr$/u.test(key))) { marker = true; continue; }
+    marker = false;
+    if (TRAILER_NUMBER.test(word)) { trailer = trailer ?? word; yard = true; continue; }
+    if (TRAILER_YARD_WORDS.has(key)) { yard = true; continue; }
     // "87 Wolfertschwenden", "38239 Salzgitter": a postcode or its first digits written before the town.
     if (index === 0 && /^(?:\d{1,3}|\d{5})$/u.test(word) && /^\p{L}/u.test(parts[1] ?? "")) { postalPrefix = word; continue; }
-    const key = normalizeRouteText(word);
     if (key in learned.ignoreLabels) cargo = cargo ?? learned.ignoreLabels[key] ?? null;
     // "MB Sindelfingen 131 LG": a short number after the place is its Abladestelle (table «Abl. 131»), never the town (30.11).
     else if (REFERENCE_TOKEN.test(word) || (index > 0 && SHORT_PLACE_CODE.test(word))) references.push(word.toLocaleUpperCase("de-DE"));
@@ -1087,36 +1125,49 @@ function tourRemarkLabelParts(member: string, learned: LearnedImportRules): Tour
   }
   // A learned label of several words ("leer gut") is dropped as a whole.
   const label = words.join(" ").trim();
-  if (label && normalizeRouteText(label) in learned.ignoreLabels) return { label: "", references, cargo: cargo ?? learned.ignoreLabels[normalizeRouteText(label)] ?? null };
-  return { label, references, cargo, ...(postalPrefix && label ? { postalPrefix } : {}) };
+  const swap = yard ? { trailerSwap: { trailer } } : {};
+  const noted = note ? { note } : {};
+  if (label && normalizeRouteText(label) in learned.ignoreLabels) return { label: "", references, cargo: cargo ?? learned.ignoreLabels[normalizeRouteText(label)] ?? null, ...swap, ...noted };
+  return { label, references, cargo, ...(postalPrefix && label ? { postalPrefix } : {}), ...swap, ...noted };
 }
 
 /** Stops of one route side with their registration codes and cargo words taken out of the place names. */
 export function splitTourRemarkParts(value: string, learned: LearnedImportRules = BUILT_IN_IMPORT_RULES): TourRemarkPart[] {
-  return value
+  const parts: TourRemarkPart[] = [];
+  // «Avis 643374+64593»: a number alone after «+» belongs to the place before it (the first place when none came yet).
+  let waiting: string[] = [];
+  const isPlace = (member: TourRemarkPart) => Boolean(member.label || member.trailerSwap);
+  const groups = value
     .split(/\s*(?:\+|,|\bund\b)\s*/i)
     .map((part) => part.replace(/\s*\/\/.*$/, "").trim())
-    .filter((part) => part && !zuladungPart(part))
-    .flatMap((group) => {
-      const members = group.split(/\s*&\s*/).map((member) => member.trim()).filter(Boolean).map((member) => tourRemarkLabelParts(member, learned));
-      const named = members.filter((member) => member.label);
-      // "MB Düsseldorf 477339 070A & 070D LG": the second member is only codes of the same place.
-      if (named.length < 2) {
-        const orphan = members.filter((member) => !member.label);
-        const base = named[0] ?? { label: "", references: [], cargo: null };
-        return base.label
-          ? [{
-              ...(base.postalPrefix ? { postalPrefix: base.postalPrefix } : {}),
-              label: base.label,
-              references: [...new Set([...base.references, ...orphan.flatMap((member) => member.references)])],
-              cargo: base.cargo ?? orphan.find((member) => member.cargo)?.cargo ?? null
-            }]
-          : [];
-      }
-      const city = lastRouteToken(named.at(-1)!.label);
-      return named.map((member, index) =>
-        index < named.length - 1 && member.label.split(/\s+/).length === 1 && city ? { ...member, label: `${member.label} ${city}` } : member);
-    });
+    .filter((part) => part && !zuladungPart(part));
+  for (const group of groups) {
+    const members = group.split(/\s*&\s*/).map((member) => member.trim()).filter(Boolean).map((member) => tourRemarkLabelParts(member, learned));
+    const named = members.filter(isPlace);
+    const orphan = members.filter((member) => !isPlace(member));
+    const codes = orphan.flatMap((member) => member.references);
+    const cargo = orphan.find((member) => member.cargo)?.cargo ?? null;
+    if (!named.length) {
+      const last = parts.at(-1);
+      if (last) parts[parts.length - 1] = { ...last, references: [...new Set([...last.references, ...codes])], cargo: last.cargo ?? cargo };
+      else waiting = [...waiting, ...codes];
+      continue;
+    }
+    // "MB Düsseldorf 477339 070A & 070D LG": the second member is only codes of the same place.
+    if (named.length < 2) {
+      const base = named[0]!;
+      parts.push({ ...base, references: [...new Set([...waiting, ...base.references, ...codes])], cargo: base.cargo ?? cargo });
+      waiting = [];
+      continue;
+    }
+    const city = lastRouteToken(named.at(-1)!.label);
+    parts.push(...named.map((member, index) => {
+      const withCity = index < named.length - 1 && member.label.split(/\s+/).length === 1 && city ? { ...member, label: `${member.label} ${city}` } : member;
+      return index === 0 && waiting.length ? { ...withCity, references: [...new Set([...waiting, ...withCity.references])] } : withCity;
+    }));
+    waiting = [];
+  }
+  return parts;
 }
 
 function reconcileStopsWithTourRemarks(
@@ -1138,6 +1189,27 @@ function reconcileStopsWithTourRemarks(
       warnings.push({ code: "ABBREVIATION_FROM_ADDRESS", stopIndex: sequence, field: "city",
         message: `«${writtenStop.cityHint}» — это ${routeStop.cityHint}: так написан адрес в Auftrag.` });
     }
+    if (routeStop.trailerSwap) {
+      const trailer = routeStop.trailerSwap.trailer;
+      const page = tourRemarksSourcePage ? { page: tourRemarksSourcePage } : {};
+      warnings.push({ code: "TRAILER_SWAP", stopIndex: sequence, field: "address",
+        message: `Смена прицепа в Trailer Yard${trailer ? `: ${routeStop.type === "LOAD" ? "взять" : "оставить"} ${trailer}` : ""}.`, ...page });
+      if (trailer && department.trailerPlate && !sameTrailer(trailer, department.trailerPlate)) {
+        warnings.push({ code: "TRAILER_DIFFERS", stopIndex: sequence, field: "address",
+          message: `В Tourbemerkung прицеп ${trailer}, в шапке Auftrag — ${department.trailerPlate}. Проверьте, какой прицеп взять.`, ...page });
+      }
+    }
+    if (routeStop.addressSource === "TRAILER_YARD") {
+      // The Auftrag prints the yard as a row of its own («Traileryard Zwickau, Büttenstraße 4»): that row is the place.
+      const yardIndex = candidates.findIndex((candidate, index) => !used.has(index) && isTrailerYardCandidate(candidate));
+      if (yardIndex >= 0) {
+        used.add(yardIndex);
+        const row = candidates[yardIndex]!;
+        return { ...withTourRemarkDetails({ ...row, type: routeStop.type, confidence: Math.max(row.confidence, 0.9) }, routeStop), provenance: "TOUR_REMARKS" as const };
+      }
+      // No row of its own: the yard is the Abteilung's, as «vorladen» always was read.
+      routeStop = { ...routeStop, addressSource: "DEPARTMENT" };
+    }
     if (routeStop.addressSource === "DEPARTMENT") {
       const candidateIndex = candidates.findIndex((candidate, index) =>
         !used.has(index) && isDepartmentCandidate(candidate, routeStop.type, learned));
@@ -1153,14 +1225,15 @@ function reconcileStopsWithTourRemarks(
         return { ...withTourRemarkDetails(departmentLoadStop(routeStop, sequence + 1, own, candidate), routeStop), provenance: "DEPARTMENT" as const };
       }
       // No street in the Auftrag, but the customer's line knows its warehouse in that town (owner, 02.12.2026).
-      const kept = town ? department.warehouses?.find((item) => sameTownName(item.city, town) && /\d/.test(item.address)) : undefined;
+      // «D 08058 Zwickau» under Abteilung is the town Zwickau of the warehouse kept in the line.
+      const kept = town ? department.warehouses?.find((item) => sameTownName(item.city, townOfPlace(null, town) ?? town) && /\d/.test(item.address)) : undefined;
       if (kept && town) {
         warnings.push({
           code: "DEPARTMENT_ADDRESS_FROM_PROFILE", stopIndex: sequence, field: "address",
           message: `У Abteilung ${town} в Auftrag нет улицы — взят адрес склада из профиля заказчика: ${kept.address}.`,
           ...(department.sourcePage ?? tourRemarksSourcePage ? { page: department.sourcePage ?? tourRemarksSourcePage ?? undefined } : {})
         });
-        const address = sameTownName(kept.address.split(",").at(-1)?.replace(/\b\d{5}\b/, ""), town) ? kept.address : `${kept.address}, ${town}`;
+        const address = placeAddress(kept.address, town);
         return { ...withTourRemarkDetails(departmentLoadStop(routeStop, sequence + 1, { ...own, company: own.company ?? kept.company, address }, candidate), routeStop), provenance: "DEPARTMENT" as const };
       }
       if (town && own.company) {
@@ -1281,7 +1354,8 @@ function reconcileStopsWithTourRemarks(
   });
   for (const warning of warnings) if (typeof warning.stopIndex === "number") warning.stopIndex = finalIndex[warning.stopIndex] ?? warning.stopIndex;
   // Rows the Tourbemerkung does not name are not dropped silently: the dispatcher sees them.
-  const unnamed = candidates.filter((candidate, index) => !used.has(index) && candidate.type === "UNLOAD")
+  // A loading row is named only with a street of its own: the model also writes the senders of every shipment as loads.
+  const unnamed = candidates.filter((candidate, index) => !used.has(index) && (candidate.type === "UNLOAD" || /\d/.test(withoutCompany(candidate.address ?? "", candidate.company))))
     .map((candidate) => [candidate.company, cleanCity(candidate.city) ?? inferCityFromAddress(candidate.address)].filter(Boolean).join(", "))
     .filter((label, index, all) => label && all.indexOf(label) === index);
   if (unnamed.length) {
@@ -1462,18 +1536,42 @@ function tourRemarkMatchScore(routeStop: TourRemarkStop, stop: ParsedStop, learn
 
 /** Codes and cargo from the Tourbemerkung stay with the stop they were written next to. */
 function withTourRemarkDetails(stop: ParsedStop, routeStop: TourRemarkStop): ParsedStop {
-  if (!routeStop.references.length && !routeStop.cargo) return stop;
+  const swap = trailerSwapNote(routeStop);
+  if (!routeStop.references.length && !routeStop.cargo && !routeStop.note && !swap) return stop;
   const known = normalizeRouteText(stop.referenceNumbers.join(" ")).split(" ").filter(Boolean);
   const references = routeStop.references.filter((reference) => {
     const code = normalizeRouteText(reference);
     return !known.some((item) => item === code || item.endsWith(code));
   });
-  const cargo = routeStop.cargo && !normalizeRouteText(stop.instructions ?? "").includes(normalizeRouteText(routeStop.cargo)) ? routeStop.cargo : null;
+  const written = normalizeRouteText(stop.instructions ?? "");
+  const notes = [swap, routeStop.cargo, routeStop.note].filter((value): value is string => Boolean(value) && !written.includes(normalizeRouteText(value!)));
   return {
     ...stop,
     referenceNumbers: [...stop.referenceNumbers, ...references],
-    instructions: [stop.instructions?.trim(), cargo].filter(Boolean).join("\n") || stop.instructions
+    instructions: [stop.instructions?.trim(), ...notes].filter(Boolean).join("\n") || stop.instructions
   };
+}
+
+/** What the driver does at the yard: «Смена прицепа в Trailer Yard: взять M1492». */
+function trailerSwapNote(routeStop: TourRemarkStop): string | null {
+  if (!routeStop.trailerSwap) return null;
+  const trailer = routeStop.trailerSwap.trailer;
+  return routeStop.type === "LOAD"
+    ? `Смена прицепа в Trailer Yard${trailer ? `: взять ${trailer}` : ""}`
+    : `Смена прицепа в Trailer Yard: оставить прицеп${trailer ? ` ${trailer}` : ""}`;
+}
+
+/** «M1492» and «BS-S1492» are one trailer when their numbers agree; «M1492» and «M1500» are not. */
+function sameTrailer(written: string, printed: string): boolean {
+  const key = (value: string) => value.toLocaleUpperCase("de-DE").replace(/[^\p{L}\p{N}]+/gu, "");
+  const digits = (value: string) => value.replace(/\D+/g, "");
+  return key(written) === key(printed) || (digits(written).length >= 3 && digits(written) === digits(printed));
+}
+
+/** A row of the Auftrag that is the trailer yard: «Traileryard Zwickau», «Trailer Yard», «TY». */
+function isTrailerYardCandidate(stop: ParsedStop): boolean {
+  const evidence = ` ${normalizeRouteText(withYardWord([stop.company, stop.address, stop.sourceExcerpt].filter(Boolean).join(" ")))} `;
+  return evidence.includes(" traileryard ") || evidence.includes(" ty ");
 }
 
 function sameTourRemarkCity(routeStop: TourRemarkStop, stop: ParsedStop): boolean {
@@ -1613,11 +1711,12 @@ function departmentLoadStop(
   department: DepartmentDetails,
   candidate: ParsedStop | null
 ): ParsedStop {
-  const address = compactAddress(department.address ?? candidate?.address ?? "Abteilung");
+  const company = department.company ?? candidate?.company ?? routeStop.label;
+  const address = withoutCompany(compactAddress(department.address ?? candidate?.address ?? "Abteilung"), company);
   return {
     sequence,
     type: routeStop.type,
-    company: department.company ?? candidate?.company ?? routeStop.label,
+    company,
     address,
     city: cleanCity(department.city) ?? inferCityFromAddress(address) ?? cleanCity(candidate?.city),
     appointmentLocal: candidate?.appointmentLocal ?? null,
