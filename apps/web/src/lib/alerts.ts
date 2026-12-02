@@ -8,6 +8,8 @@ import { showWorkerNotification } from './pwa'
 export type AlertPriority = 'ACTION' | 'RISK' | 'INFO'
 export interface AlertNotification {
   id: string; vehicleId: string; stopId?: string | null; type: string; message: string; createdAt: string; payloadJson?: string | null
+  /** The truck's number as the fleet writes it, «B WY 8242»; older servers send none. */
+  vehicleNumber?: string | null
   /** Set by the server: decisions first, then risks, then information. */
   priority?: AlertPriority
   /** Rings also outside the working day: left without BELADEN/ENTLADEN, critical stop. */
@@ -259,8 +261,24 @@ export function playAlertSound(type: string) {
   })
 }
 
-/** «LKW 231 прибыла на выгрузку» → «Прибыла на выгрузку»: on the line over the map the truck stands in its badge. */
-export function withoutVehicle(title: string): string {
-  const rest = title.replace(/^(?:LKW|Грузовик)\s+[^\s:,]+\s*:?\s*/u, '')
+/**
+ * «LKW 231 прибыла на выгрузку» → «Прибыла на выгрузку»: on the line over the map the truck stands in its badge. With
+ * the truck's number its spaces stay part of it: «Грузовик B WY 8242: стоянка…» → «Стоянка…».
+ */
+export function withoutVehicle(title: string, vehicleNumber?: string | null): string {
+  const number = vehicleNumber?.trim()
+  const exact = number ? new RegExp(`^(?:LKW|Грузовик)\\s+${number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:?\\s*`, 'u') : null
+  const rest = exact && exact.test(title) ? title.replace(exact, '') : title.replace(/^(?:LKW|Грузовик)\s+[^\s:,]+\s*:?\s*/u, '')
   return rest ? rest.charAt(0).toLocaleUpperCase('ru-RU') + rest.slice(1) : title
+}
+
+/** How long a notification that just rang stands first in «Требует решения» as «Новое» (owner, 02.12.2026). */
+export const FRESH_MS = 30_000
+
+/** Every notification that rang is new for 30 s from its own ring; the ones whose time ran out are dropped. */
+export function markFresh(current: Record<string, number>, ring: AlertNotification[], now: number, ms = FRESH_MS): Record<string, number> {
+  const next: Record<string, number> = {}
+  for (const [id, until] of Object.entries(current)) if (until > now) next[id] = until
+  for (const item of ring) next[item.id] = now + ms
+  return next
 }

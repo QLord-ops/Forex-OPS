@@ -133,6 +133,12 @@ button.fleet-summary-item:focus-visible { outline: 2px solid var(--focus); outli
 .decision-stack-panel .decision-card-detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .decision-stack-panel .decision-row-details .decision-card-detail { display: block; overflow: visible; }
 .decision-stack-panel .decision-groups { gap: 10px; }
+/* What just rang stands first (owner, 02.12.2026), and the request to allow notifications above it. */
+.decision-group-fresh { color: var(--acc); }
+.decision-permission { border-radius: 10px; background: var(--s-card); padding: 10px 12px; box-shadow: var(--shadow-card); }
+.decision-permission h2 { font-size: .875rem; }
+/* The Адрес / Маршрут / Auftrag window opens under the map buttons: the panel steps to its left instead of under it. */
+.dashboard-stage:has(.map-action-dock .map-action-body) .decision-stack-panel { right: calc(16px + min(25rem, 100% - 4.5rem) + 8px); max-width: calc(100% - 40px - min(25rem, 100% - 4.5rem)); }
 
 /* ---- Selected truck at the foot of the map (owner, 19.11.2026): one row of columns of one height, each a column of
    single lines on the same 18 px rhythm. Wide screen: truck · position · tour · driver hours · buttons. Laptop: the hours
@@ -328,6 +334,9 @@ button.fleet-summary-item:focus-visible { outline: 2px solid var(--focus); outli
   .dashboard-stage:has(.truck-card) .decision-stack-panel:not(.decision-stack-panel-open) { width: auto; padding: 8px 8px 8px 12px; }
   .dashboard-stage:has(.truck-card) .decision-stack-panel:not(.decision-stack-panel-open) > :not(.decision-stack-head) { display: none; }
   .dashboard-stage:has(.truck-card) .decision-stack-panel:not(.decision-stack-panel-open) .decision-stack-show { display: inline-flex; }
+  /* Folded, the panel still shows what just rang. */
+  .dashboard-stage:has(.truck-card) .decision-stack-panel-new:not(.decision-stack-panel-open) > .decision-groups { display: grid; }
+  .dashboard-stage:has(.truck-card) .decision-stack-panel-new:not(.decision-stack-panel-open) > .decision-groups > :not(.decision-group-new) { display: none; }
   .dashboard-stage:has(.truck-card) .decision-stack-panel-open { z-index: 12; }
 }
 @media (min-width: 768px) and (max-width: 1199px) {

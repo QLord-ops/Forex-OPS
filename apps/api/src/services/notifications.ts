@@ -103,7 +103,12 @@ export class NotificationService {
     for (const leg of legs) stopIds.add(leg.toStopId);
     const stops = stopIds.size ? await this.db.stop.findMany({ where: { id: { in: [...stopIds] } },
       select: { id: true, type: true, arrivedAt: true, completedAt: true, appointmentAt: true, appointmentWindowStartAt: true } }) : [];
-    return stackByTruck(prioritize(items, { stops: new Map(stops.map((stop) => [stop.id, stop])), legTarget: new Map(legs.map((leg) => [leg.id, leg.toStopId])) }, now));
+    // The badge shows the whole number: «B WY 8242» was cut to «B» at its first space (02.12.2026).
+    const vehicleIds = [...new Set(items.map((item) => item.vehicleId))];
+    const numbers = new Map((vehicleIds.length ? await this.db.vehicle.findMany({ where: { id: { in: vehicleIds } }, select: { id: true, vehicleNumber: true } }) : [])
+      .map((vehicle) => [vehicle.id, vehicle.vehicleNumber]));
+    const numbered = items.map((item) => ({ ...item, vehicleNumber: numbers.get(item.vehicleId) ?? null }));
+    return stackByTruck(prioritize(numbered, { stops: new Map(stops.map((stop) => [stop.id, stop])), legTarget: new Map(legs.map((leg) => [leg.id, leg.toStopId])) }, now));
   }
 
   acknowledge(id: string, now = new Date()) {
