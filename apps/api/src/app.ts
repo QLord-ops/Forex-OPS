@@ -1173,8 +1173,10 @@ export async function buildApp(options: BuildAppOptions = {}) {
           return { preview: await finishRead(read, file.content, customerContext, 0, started) };
         } catch (error) {
           if (error instanceof AssistantError) throw error;
+          importHealth.readingFailed();
           request.log.error({ errorType: error instanceof Error ? error.name : "unknown" }, "Не удалось заново разобрать Auftrag");
-          return { status: 502, error: "Не удалось прочитать Auftrag заново. Повторите попытку позже." };
+          // Not 5xx, as for a first reading: the proxies in front of the API replace a 502 with their own page.
+          return { status: 422, error: readingFailedText(error, "Не удалось прочитать Auftrag заново. Повторите попытку позже.") };
         }
       } finally {
         slot.leave();
