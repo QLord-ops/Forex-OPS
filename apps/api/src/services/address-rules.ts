@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { writeAuditLog, type AuditActor } from "./audit-log.js";
 import { addressParts } from "./address-check.js";
-import { postcodeOf } from "./postcodes.js";
+import { placeAddress, postcodeOf } from "./postcodes.js";
 
 export type AddressRuleKind = "COMPANY" | "CITY_CODE" | "SITE";
 export type AddressRuleRecord = {
@@ -217,7 +217,8 @@ export function applyRulesToStop<T extends DraftStopLike>(stop: T, rules: Addres
   const site = found && ((printed && found.postalCode && found.postalCode[0] !== printed[0]) || (!found.postalCode && printedDoor)) ? null : found;
   const shortCompany = (stop.company ?? "").trim().split(/\s+/).length <= 2;
   const companyName = site?.company ?? (shortCompany ? expandCompany(stop.company, rules) : stop.company);
-  const address = site?.street ? [site.street, [site.postalCode, site.city ?? city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : stop.address;
+  // A rule learned from an address without commas kept it whole as its street: the town is not written a second time.
+  const address = site?.street ? placeAddress(site.street, [site.postalCode, site.city ?? city].filter(Boolean).join(" ")) : stop.address;
   const hasTermin = Boolean(stop.appointmentLocal || stop.appointmentWindowStartLocal);
   return {
     ...stop,

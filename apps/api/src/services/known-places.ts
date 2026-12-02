@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import type { AddressResolution } from './address-resolution.js';
 import { expandCity, findSiteRule, type AddressRuleRecord } from './address-rules.js';
-import { postcodeOf as printedPostcode } from './postcodes.js';
+import { postcodeOf as printedPostcode, streetPartOf } from './postcodes.js';
 
 /** A place of the address book with coordinates the fleet already trusts (Webfleet addresses today). */
 export type KnownPlace = { name: string; street: string | null; postalCode: string | null; city: string | null; latitude: number; longitude: number; provider: string };
@@ -38,7 +38,7 @@ export function findKnownPlace(stop: StopPlace, places: KnownPlace[]): KnownPlac
   const address = (stop.address ?? '').trim();
   if (!address) return null;
   const postcode = postcodeOf(address) ?? postcodeOf(stop.city);
-  const street = streetKey(address.split(',')[0]);
+  const street = streetKey(streetPartOf(address, stop.company));
   if (street && postcode) {
     const doors = places.filter((place) => place.postalCode === postcode && streetKey(place.street) === street);
     // Where trucks really stood beats the postal point of the same door.

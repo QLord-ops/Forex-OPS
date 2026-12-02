@@ -216,7 +216,8 @@ describe('the prompt follows the customer profile', () => {
   it('reads warehouse words of the profile in the Tourbemerkung', () => {
     expect(parseTourRemarksRoute('Zentrallager für BMW Leipzig', withBuiltInImportRules({ warehouseWords: ['Zentrallager'] }))?.[0]).toMatchObject({ addressSource: 'DEPARTMENT', type: 'LOAD' });
     expect(parseTourRemarksRoute('Zentrallager für BMW Leipzig')?.[0]).toMatchObject({ addressSource: 'TOUR_REMARKS' });
-    expect(parseTourRemarksRoute('vorladen für BMW Leipzig')?.[0]).toMatchObject({ addressSource: 'DEPARTMENT' });
+    // «vorladen»: a pre-loaded trailer waits at the trailer yard (owner, 02.12.2026); without a yard row it is the Abteilung.
+    expect(parseTourRemarksRoute('vorladen für BMW Leipzig')?.[0]).toMatchObject({ addressSource: 'TRAILER_YARD', trailerSwap: { trailer: null } });
     expect(parseTourRemarksRoute('Lager für BMW Leipzig', withBuiltInImportRules({ warehouseWords: [] }))?.[0]).toMatchObject({ addressSource: 'TOUR_REMARKS' });
   });
 });

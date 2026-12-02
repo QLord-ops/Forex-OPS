@@ -1,5 +1,5 @@
 import { distanceMeters } from './webfleet.js';
-import { postcodeOf } from './postcodes.js';
+import { placeLesson } from './postcodes.js';
 
 /**
  * A dispatcher who fixes a stop of a saved tour (a wrong Petershagen, the plant gate instead of the postal address) teaches
@@ -21,14 +21,14 @@ export function lessonsFromEdits(before: SavedStop[], after: EditedStop[]): Site
     const saved = edited.id ? before.find((stop) => stop.id === edited.id) : undefined;
     if (!saved || edited.latitude === undefined || edited.longitude === undefined) continue;
     const label = [saved.company, saved.city].filter(Boolean).join(' ').trim();
-    const postalCode = postcodeOf(edited.address, edited.city);
-    const street = edited.address.split(',')[0]?.trim() || null;
-    if (!label || !postalCode || !street || !/\d/.test(street) || street.includes(postalCode)) continue;
+    const lesson = placeLesson(edited.address, edited.company ?? saved.company, edited.city);
+    if (!label || !lesson) continue;
+    const { street, postalCode } = lesson;
     const readAgain = fold(edited.address) !== fold(saved.address);
     const moved = distanceMeters(saved.latitude, saved.longitude, edited.latitude, edited.longitude) > MOVED_METERS;
     if (!readAgain && !moved) continue;
     lessons.push({ sourceLabel: label, company: edited.company?.trim() || saved.company, street, postalCode,
-      city: edited.city?.trim() || saved.city, latitude: edited.latitude, longitude: edited.longitude });
+      city: lesson.city ?? (edited.city?.trim() || saved.city), latitude: edited.latitude, longitude: edited.longitude });
   }
   return lessons;
 }

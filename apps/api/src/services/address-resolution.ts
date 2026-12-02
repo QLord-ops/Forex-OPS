@@ -312,7 +312,8 @@ async function resolveCore(
   if (street) return street;
   if (streetOnly) return streetOnly;
 
-  if (researcher && !geocoderDown && isNotFound(lastNotFound)) {
+  // Without a town nothing would check where the answer lies: «M1492» was found near Schiphol (02.12.2026).
+  if (researcher && anchor && !geocoderDown && isNotFound(lastNotFound)) {
     const researchCandidates = await researcher.research(input);
     for (const candidate of researchCandidates) {
       if (attempts.some((attempt) => normalizeForCompare(attempt) === normalizeForCompare(candidate.address))) continue;

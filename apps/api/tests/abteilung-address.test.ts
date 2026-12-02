@@ -17,6 +17,59 @@ async function read(department: Record<string, unknown>, extraStops: unknown[] =
   return { draft: result.drafts[0]!, fetchImpl };
 }
 
+// Owner, 02.12.2026: letters before digits («M1492») are a trailer number; with «TY» or «vorladen» the driver swaps the
+// trailer at the trailer yard. Tour 20569635: «M1492 für VW Hannover (H02/U4) - anladen».
+async function readTour(tourRemarks: string, stops: unknown[], extra: Record<string, unknown> = {}) {
+  const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ output_text: JSON.stringify({
+    drafts: [{
+      orderNumber: "20569635", vehicleNumber: "GÖ-FX720", vehiclePlate: "GÖ-FX720", trailerPlate: "BS-S1492",
+      departmentCompany: "Schnellecke Transportlogistik GmbH", departmentAddress: "Büttenstraße 4, D 08058 Zwickau", departmentCity: "Zwickau", departmentSourcePage: 1,
+      tourRemarks, tourRemarksSourcePage: 1, stops, warnings: [], ...extra
+    }], warnings: []
+  }) }), { status: 200 })) as unknown as typeof fetch;
+  return (await importPdfPreview(Buffer.from("%PDF-1.7"), "auftrag.pdf", { apiKey: "test-key", fetchImpl })).drafts[0]!;
+}
+const yard = { sequence: 1, type: "LOAD", company: "Traileryard Zwickau", address: "Büttenstraße 4, D 08058 Zwickau", city: "Zwickau", appointmentLocal: null, referenceNumbers: [], sourcePage: 1, confidence: 0.9 };
+const vw = { sequence: 2, type: "UNLOAD", company: "Volkswagen AG", address: "Mecklenheidestr. 74, D 30419 Hannover", city: "Hannover", appointmentLocal: null, referenceNumbers: [], sourcePage: 1, confidence: 0.9 };
+const trailerAsPlace = { sequence: 1, type: "LOAD", company: "M1492", address: "M1492", city: "M1492", appointmentLocal: null, referenceNumbers: [], sourcePage: 1, confidence: 0.4 };
+
+describe("a trailer swap at the trailer yard (tour 20569635, 02.12.2026)", () => {
+  it("«M1492 für VW Hannover (H02/U4) - anladen»: load at the Traileryard row, unload at Volkswagen in Hannover", async () => {
+    const draft = await readTour("M1492 für VW Hannover (H02/U4) - anladen", [trailerAsPlace, yard, vw]);
+    expect(draft.stops).toHaveLength(2);
+    expect(draft.stops[0]).toMatchObject({ type: "LOAD", company: "Traileryard Zwickau", address: "Büttenstraße 4, D 08058 Zwickau", city: "Zwickau" });
+    expect(draft.stops[0]!.instructions).toContain("Смена прицепа в Trailer Yard: взять M1492");
+    expect(draft.stops[1]).toMatchObject({ type: "UNLOAD", company: "Volkswagen AG", address: "Mecklenheidestr. 74, D 30419 Hannover", city: "Hannover" });
+    expect(draft.stops[1]!.referenceNumbers).toContain("H02/U4");
+    expect(draft.stops[1]!.instructions).toContain("anladen");
+    expect(draft.stops.map((stop) => [stop.company, stop.address, stop.city].join(" "))).not.toContain("M1492 M1492 M1492");
+    const codes = draft.warnings.map((warning) => warning.code);
+    expect(codes).toContain("TRAILER_SWAP");
+    // «BS-S1492» is the plate of trailer M1492.
+    expect(codes).not.toContain("TRAILER_DIFFERS");
+    expect(codes).not.toContain("TOUR_REMARKS_STOP_NOT_FOUND");
+  });
+
+  it("a trailer number that is not the one in the header is shown to the dispatcher", async () => {
+    const draft = await readTour("M1500 für VW Hannover", [yard, vw]);
+    expect(draft.warnings.find((warning) => warning.code === "TRAILER_DIFFERS")?.message).toBe("В Tourbemerkung прицеп M1500, в шапке Auftrag — BS-S1492. Проверьте, какой прицеп взять.");
+  });
+
+  it("«TY» and «vorladen» without a Traileryard row take the Abteilung's address", async () => {
+    for (const written of ["TY für VW Hannover", "vorladen für VW Hannover", "AB3222 für VW Hannover"]) {
+      const draft = await readTour(written, [vw]);
+      expect(draft.stops[0]).toMatchObject({ type: "LOAD", company: "Schnellecke Transportlogistik GmbH", address: "Büttenstraße 4, D 08058 Zwickau", city: "Zwickau" });
+      expect(draft.stops[0]!.instructions).toContain("Смена прицепа в Trailer Yard");
+      expect(draft.stops[1]).toMatchObject({ company: "Volkswagen AG", city: "Hannover" });
+    }
+  });
+
+  it("the Abteilung's address loses the company written before the street", async () => {
+    const draft = await readTour("TY für VW Hannover", [vw], { departmentAddress: "Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau" });
+    expect(draft.stops[0]).toMatchObject({ company: "Schnellecke Transportlogistik GmbH", address: "Büttenstraße 4 D 08058 Zwickau" });
+  });
+});
+
 describe("Abteilung warehouse address (tour 20566480, 10.11.2026)", () => {
   it("the fleet's own yard is never the warehouse: Mühlenweg 78 under Abteilung Zwickau is dropped", async () => {
     const { draft } = await read({ departmentAddress: "Mühlenweg 78" });
