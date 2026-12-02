@@ -3,7 +3,7 @@ import { OpenPlzChecker, type PostcodeRegister } from '../src/services/address-c
 import { applyRulesToStop, type AddressRuleRecord } from '../src/services/address-rules.js';
 import { resolveAddressWithFallback } from '../src/services/address-resolution.js';
 import { PostcodeFinder } from '../src/services/postcode-finder.js';
-import { postcodeOf, sameTownName, townOf, withPostcode } from '../src/services/postcodes.js';
+import { postcodeOf, requirePostcodes, sameTownName, stopsMissingPostcode, townOf, withPostcode } from '../src/services/postcodes.js';
 import { RoutingError, type RoutingProvider } from '../src/services/routing.js';
 import type { KnownPlace } from '../src/services/known-places.js';
 
@@ -169,5 +169,21 @@ describe('a learned place without a postcode', () => {
 
   it('still fills a stop that printed only the town', () => {
     expect(applyRulesToStop(stop('Salzgitter'), [rule])).toMatchObject({ address: 'Am Werk 1, Salzgitter', ruleApplied: true });
+  });
+});
+
+describe('saving a stop needs its postcode', () => {
+  const saved = [{ id: 's1', address: 'Hafenstraße 1, Bremen', city: 'Bremen' }];
+
+  it('asks it of new stops and of changed places, not of old ones nobody touched', () => {
+    expect(stopsMissingPostcode([{ id: 's1', address: 'Hafenstraße 1, Bremen', city: 'Bremen' }], saved)).toEqual([]);
+    expect(stopsMissingPostcode([{ id: 's1', address: 'Hafenstraße 2, Bremen', city: 'Bremen' }], saved)).toEqual([1]);
+    expect(stopsMissingPostcode([{ address: 'Werkstraße 1, Berlin' }, { address: 'Werkstraße 1', city: { postalCode: '10115', name: 'Berlin' } }, { address: 'Am Hafen 2', city: '28197 Bremen' }])).toEqual([1]);
+  });
+
+  it('refuses the save with the stops to fix', () => {
+    expect(() => requirePostcodes([{ address: 'Werkstraße 1, 10115 Berlin' }, { address: 'Werkstraße 1, Berlin' }, { address: 'Kassel' }]))
+      .toThrow('Точки 2, 3: в адресе нет индекса (5 цифр).');
+    try { requirePostcodes([{ address: 'Kassel' }]); } catch (error) { expect(error).toMatchObject({ statusCode: 400 }); }
   });
 });

@@ -7,6 +7,8 @@ import { drivingDayText } from '../lib/driving-day'
 import { sharedTerminLeadIndex, terminText } from '../lib/tours'
 import type { Stop, Tour } from '../types/domain'
 import { localDateTime, operationsRequest } from './VehicleOperationsPanel'
+import { PostcodeField } from './PostcodeField'
+import { missingPostcodeText, postcodeOf } from '../lib/postcodes'
 
 interface DraftStop { id?: string; type: 'LOAD' | 'UNLOAD'; address: string; instructions?: string | null; city?: string | null; company?: string | null; appointmentAt?: string | null; serviceMinMinutes?: number; serviceMaxMinutes?: number; latitude?: number; longitude?: number; arrivedAt?: string | null; terminSharedWithStopId?: string | null; moved?: boolean }
 interface Summary { distanceMeters: number; durationSeconds: number; roads: string[]; etaWindows?: { stopId: string; earliest: string; latest: string; driveLeftSeconds?: number | null; extendedDay?: boolean }[] }
@@ -59,6 +61,9 @@ export function RouteEditor({ tour, onChange, zuladungRequest = 0, startOpen = f
   function change(index: number, patch: Partial<DraftStop>) { setPreview(null); setStops(previous => previous.map((stop, i) => i === index ? { ...stop, ...patch } : stop)) }
   function move(index: number, direction: number) { setPreview(null); setStops(previous => { const result = [...previous]; [result[index], result[index + direction]] = [result[index + direction], result[index]]; return result }) }
   async function calculate() {
+    // A new or moved stop needs its postcode (owner, 02.12.2026); an old one nobody touched may wait.
+    const noPostcode = stops.flatMap((stop, index) => (!stop.id || stop.moved) && !postcodeOf(stop.address, stop.city) ? [index + 1] : [])
+    if (noPostcode.length) { setError(missingPostcodeText(noPostcode)); return }
     setBusy(true); setError(''); setPreview(null)
     try {
       const result = await operationsRequest<Preview>(`/tours/${tour.id}/replan/preview`, 'POST', { version, futureStops: stops.map(stop => ({ id: stop.id, type: stop.type, address: stop.address, instructions: stop.instructions ?? null, city: stop.city, company: stop.company, appointmentAt: stop.appointmentAt, serviceMinMinutes: stop.serviceMinMinutes, serviceMaxMinutes: stop.serviceMaxMinutes, latitude: stop.latitude, longitude: stop.longitude })), ...(origin.latitude || origin.longitude ? { origin: { latitude: Number(origin.latitude), longitude: Number(origin.longitude) } } : {}) })
@@ -83,7 +88,8 @@ export function RouteEditor({ tour, onChange, zuladungRequest = 0, startOpen = f
         <label className="block text-sm">Тип<select className="input" value={stop.type} onChange={e => change(index, { type: e.target.value as DraftStop['type'] })}><option value="LOAD">Загрузка</option><option value="UNLOAD">Выгрузка</option></select></label>
         <label className="block text-sm">Адрес<AddressInput className="input" required value={stop.address} onChange={value => change(index, { address: value, latitude: undefined, longitude: undefined, moved: true })} placeholder="Фирма, улица или город"
           onPick={item => change(index, { address: suggestionAddress(item), city: item.city ?? stop.city, company: stop.company || item.company, latitude: item.latitude, longitude: item.longitude, moved: true })} /></label>
-        <label className="block text-sm">Город<input className="input" value={stop.city ?? ''} onChange={e => change(index, { city: e.target.value })} /></label>
+        <label className="block text-sm">Город<input className="input" value={stop.city ?? ''} onChange={e => change(index, { city: e.target.value, latitude: undefined, longitude: undefined, moved: true })} /></label>
+        <PostcodeField inputClassName="input" address={stop.address} city={stop.city} stopNumber={index + 1} required={!stop.id || Boolean(stop.moved)} onChange={address => change(index, { address, latitude: undefined, longitude: undefined, moved: true })} />
         <label className="block text-sm">Срок (необязательно)<input className="input" type="datetime-local" value={stop.appointmentAt ? localDateTime(stop.appointmentAt) : ''} onChange={e => change(index, { appointmentAt: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>
         <SharedTerminHint stops={stops} index={index} />
         <div className="grid grid-cols-2 gap-2"><label className="text-sm">Стоянка, минимум<input className="input" type="number" min="0" required value={stop.serviceMinMinutes} onChange={e => change(index, { serviceMinMinutes: Number(e.target.value) })} /></label><label className="text-sm">Стоянка, максимум<input className="input" type="number" min={stop.serviceMinMinutes} required value={stop.serviceMaxMinutes} onChange={e => change(index, { serviceMaxMinutes: Number(e.target.value) })} /></label></div>

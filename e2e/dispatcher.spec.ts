@@ -3,12 +3,12 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 const vehicle = { id: 'veh-1', vehicleNumber: '125', licensePlate: 'B-OPS125', maxSpeedKmh: 85 }
 const loadStop = {
   id: 'stop-load', tourId: 'tour-1', sequence: 1, type: 'LOAD', company: 'Werk A',
-  address: 'Werkstraße 1, Berlin', city: 'Berlin', latitude: 52.52, longitude: 13.405,
+  address: 'Werkstraße 1, 10115 Berlin', city: 'Berlin', latitude: 52.52, longitude: 13.405,
   serviceMinMinutes: 60, serviceMaxMinutes: 120, arrivedAt: null, completedAt: null,
 }
 const unloadStop = {
   id: 'stop-unload', tourId: 'tour-1', sequence: 2, type: 'UNLOAD', company: 'Werk B',
-  address: 'Industriestraße 2, Potsdam', city: 'Potsdam', latitude: 52.39, longitude: 13.06,
+  address: 'Industriestraße 2, 14467 Potsdam', city: 'Potsdam', latitude: 52.39, longitude: 13.06,
   serviceMinMinutes: 60, serviceMaxMinutes: 120, arrivedAt: null, completedAt: null,
 }
 
