@@ -52,3 +52,33 @@ test('точка без индекса держит «Подтвердить», 
   await postcode.fill('28195')
   await expect(unloading.getByLabel('Адрес', { exact: true })).toHaveValue('Hafenstraße 5, 28195 Bremen')
 })
+
+test('админ дополняет старые адреса без индекса из Настроек', async ({ page }) => {
+  let sent: Array<{ kind: string; id: string; postalCode: string }> = []
+  const gaps = [
+    { kind: 'STOP', id: 's2', title: 'LKW 187 · 71125151 · точка 2', address: 'Seifert, Hafenstraße 5, Bremen', proposal: { postalCode: '28197', source: 'REGISTER' }, candidates: [] },
+    { kind: 'RULE', id: 'r1', title: 'Правило «blg bremen»', address: 'Bremen', proposal: null, candidates: ['28195', '28197', '28199'] }
+  ]
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/api/, '')
+    if (path === '/auth/session') return json(route, { authenticated: true, role: 'admin', csrfToken: 'e2e', onboardingCompletedAt: '2026-11-01T00:00:00Z' })
+    if (path === '/notifications') return json(route, { notifications: [] })
+    if (path === '/customers') return json(route, { customers: [] })
+    if (path === '/import-rules') return json(route, { rules: [], builtIn: [], corrections: { last7d: 0 } })
+    if (path === '/address-rules') return json(route, { rules: [], builtIn: [] })
+    if (path === '/maintenance/postcodes') return json(route, sent.length ? [] : gaps)
+    if (path === '/maintenance/postcodes/fill') { sent = (route.request().postDataJSON() as { items: typeof sent }).items; return json(route, { filled: sent.length, skipped: [] }) }
+    return json(route, [])
+  })
+  await page.goto('/settings')
+  const card = page.getByRole('region', { name: 'Адреса без индекса' })
+  await card.getByRole('button', { name: 'Проверить адреса' }).click()
+  await expect(card.getByLabel('Индекс: LKW 187 · 71125151 · точка 2')).toHaveValue('28197')
+  await expect(card.getByRole('row', { name: /точка 2/ })).toContainText('найден в справочнике индексов')
+  await expect(card.getByRole('button', { name: 'Дополнить все с индексом · 1' })).toBeVisible()
+  await card.getByRole('group', { name: 'Подходящие индексы: Правило «blg bremen»' }).getByRole('button', { name: '28197' }).click()
+  await card.getByRole('button', { name: 'Дополнить все с индексом · 2' }).click()
+  await expect.poll(() => sent).toEqual([{ kind: 'STOP', id: 's2', postalCode: '28197' }, { kind: 'RULE', id: 'r1', postalCode: '28197' }])
+  await expect(card.getByRole('status')).toContainText('Дополнено адресов: 2')
+  await expect(card.getByRole('row', { name: /точка 2/ })).toHaveCount(0)
+})

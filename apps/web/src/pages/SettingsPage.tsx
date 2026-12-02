@@ -10,6 +10,7 @@ import { OwnAddresses } from '../components/OwnAddresses'
 import { PushToggle } from '../components/PushToggle'
 import { ScopeBadge, SettingsSection } from '../components/SettingsSection'
 import { StopCoordinatesCheck } from '../components/StopCoordinatesCheck'
+import { PostcodeGapsCheck } from '../components/PostcodeGapsCheck'
 import { WorkHoursSettings } from '../components/WorkHoursSettings'
 import { alertPermission, soundEnabled } from '../lib/alerts'
 import { currentDispatcher, currentDispatcherRole } from '../lib/auth'
@@ -141,6 +142,7 @@ export function SettingsPage() {
             <AddressRules onLoaded={setRules} />
             <OwnAddresses />
             {admin ? <StopCoordinatesCheck /> : null}
+            {admin ? <PostcodeGapsCheck /> : null}
           </div>
 
           <div className="settings-group" role="group" aria-labelledby="settings-group-import">

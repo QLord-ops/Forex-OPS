@@ -803,6 +803,7 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
 .field-note-evidence { color: rgb(var(--tx-64748b)); }
 .postcode-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .postcode-options .secondary-button { min-height: 32px; padding: 4px 10px; font-variant-numeric: tabular-nums; }
+.postcode-gap-input { max-width: 7.5rem; font-variant-numeric: tabular-nums; }
 .field-verify { display: inline-flex; align-items: center; gap: 3px; min-height: 24px; border: 1px solid currentColor; border-radius: 6px; background: transparent; padding: 0 7px; color: inherit; font-size: .75rem; font-weight: 600; cursor: pointer; }
 .field-verify:hover { background: rgb(var(--bg-fff1f2)); }
 .field-verify:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
