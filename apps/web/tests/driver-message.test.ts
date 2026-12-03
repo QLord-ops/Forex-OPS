@@ -19,6 +19,19 @@ describe('the Auftrag as text for the driver (owner, 16.11)', () => {
     ].join('\n\n'))
   })
 
+  // Owner, 03.12.2026: under the stops, in bold, when the tour unloads at a Volkswagen plant.
+  it('ends with the bold line about the Truck app when an unloading is at Volkswagen, and only then', () => {
+    const line = '*Обязательно используйте приложение Truck!!!*'
+    const vw = stop(2, { type: 'UNLOAD', company: 'Volkswagen AG', address: 'Mecklenheidestr. 74, 30419 Hannover', plannedAt: '2026-12-04T05:00:00Z' })
+    expect(driverMessage(tour([load, vw])).endsWith(`30419 Hannover\n04.12.2026\n\n${line}`)).toBe(true)
+    expect(driverMessage(tour([load, { ...vw, company: 'VW Wolfsburg Halle 3' }]))).toContain(line)
+    expect(driverMessage(tour([load, unload]))).not.toContain('Truck')
+    // Loading at Volkswagen, or an unloading there that is already done, does not ask for it.
+    expect(driverMessage(tour([{ ...vw, sequence: 1, type: 'LOAD' }, unload]))).not.toContain('Truck')
+    expect(driverMessage(tour([{ ...vw, sequence: 1, completedAt: '2026-12-04T08:00:00Z' }, unload]))).not.toContain('Truck')
+    expect(driverMessage(tour([load, { ...vw, company: 'VWR International' }]))).not.toContain('Truck')
+  })
+
   it('gives the day alone without a Termin, and no links or loading meters', () => {
     const text = driverMessage(tour([load, unload]))
     expect(text).toContain('89150 Laichingen\n16.11.2026\n📄 Referenz')
