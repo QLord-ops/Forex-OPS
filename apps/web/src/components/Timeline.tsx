@@ -53,7 +53,7 @@ function TourStops({ tour }: { tour: Tour }) {
       {stops.map((stop) => {
         const shared = sharedTerminOf(stops, stop)
         return (
-          <div key={stop.id} className="grid grid-cols-[96px_1fr_auto] gap-3 text-sm">
+          <div key={stop.id} className="grid grid-cols-[96px_minmax(0,1fr)_auto] gap-3 text-sm">
             <span className="tabular-nums text-slate-500">{formatDateTime((shared?.lead ?? stop).appointmentAt)}</span>
             <span>
               <span className="font-medium">{stopTypeLabel(stop.type)}</span> · {stop.address}
@@ -75,7 +75,7 @@ function TimelineRow({ item, stops }: { item: TimelineItem; stops: Stop[] }) {
   const distance = item.leg ? metersToKm(item.leg.distanceMeters) : null
 
   return (
-    <div className="grid grid-cols-[32px_1fr_auto] items-start gap-3 rounded-md border border-slate-100 px-3 py-3">
+    <div className="grid grid-cols-[32px_minmax(0,1fr)_auto] items-start gap-3 rounded-md border border-slate-100 px-3 py-3">
       <Icon className="mt-0.5 h-5 w-5 text-sky-600" aria-hidden="true" />
       <div>
         <div className="font-medium">{item.label}</div>

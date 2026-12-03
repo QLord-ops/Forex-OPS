@@ -18,6 +18,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+/* The screen never pans sideways on the phone (owner, 03.12): long Auftrag numbers, references and addresses wrap. */
+html, body { overflow-x: hidden; overflow-x: clip; }
 body { margin: 0; background: var(--navy-deep); color: var(--ink); }
 button { font: inherit; }
 svg { flex-shrink: 0; }
@@ -240,3 +242,10 @@ svg { flex-shrink: 0; }
 @keyframes panel-in { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes sweep { 0% { transform: translateX(-140%) skewX(-14deg); } 38%, 100% { transform: translateX(320%) skewX(-14deg); } }
 @media (prefers-reduced-motion: reduce) { .login-hero img, .login-panel, .submit::before, .spinner, .turning, .sheet { animation: none; } .progress-track span { transition: none; } }
+
+/* Flex rows give their text room to wrap instead of pushing the screen wider. */
+.screen { overflow-wrap: anywhere; }
+.address > :not(svg), .row > :not(svg), .doc-stop-head > :not(svg), .banner > :not(svg) { min-width: 0; }
+.address svg, .row svg, .banner svg { flex: none; }
+.actions > *, .install-actions > * { min-width: 0; text-align: center; }
+.screen .chip { max-width: 100%; }

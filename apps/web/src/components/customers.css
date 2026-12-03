@@ -1,5 +1,5 @@
 /* Customers and their profiles: dense cards, text next to every colour. */
-.customer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.customer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
 .customer-card { display: grid; gap: 10px; border: 1px solid rgb(var(--ln-e3e8ef)); border-radius: 12px; background: rgb(var(--bg-ffffff)); padding: 14px 16px; color: rgb(var(--tx-0f172a)); }
 .customer-card:hover { border-color: rgb(var(--ln-c3ccd8)); }
 .customer-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -16,7 +16,7 @@
 .customer-line-meta { display: block; color: rgb(var(--tx-64748b)); font-size: .8125rem; }
 .customer-lines .customer-line-meta { display: inline; }
 
-.customer-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 14px; padding: 16px; }
+.customer-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px 14px; padding: 16px; }
 .customer-form label { display: grid; gap: 4px; align-content: start; }
 .customer-form-wide { grid-column: 1 / -1; }
 .customer-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; grid-column: 1 / -1; }
@@ -45,7 +45,7 @@
 .customer-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .customer-tab-active { border-bottom-color: var(--acc); color: rgb(var(--tx-0f172a)); }
 
-.customer-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin: 0; }
+.customer-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 10px; margin: 0; }
 .customer-stat { border: 1px solid rgb(var(--ln-e3e8ef)); border-radius: 12px; background: rgb(var(--bg-ffffff)); padding: 12px 14px; }
 .customer-stat dt { color: rgb(var(--tx-64748b)); font-size: .8125rem; }
 .customer-stat dd { margin: 4px 0 0; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }

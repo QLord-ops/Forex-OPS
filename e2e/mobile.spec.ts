@@ -152,3 +152,33 @@ test('телефон: в панели машины внизу карты тек�
     await page.getByRole('button', { name: 'Свернуть панель машины' }).click()
   }
 })
+
+// Everything on the page stays inside the screen (owner, 03.12): only boxes that scroll on their own may be wider.
+const stickingOut = (page: Page) => page.evaluate(() => {
+  const edge = window.innerWidth + 1
+  const scrolls = (el: Element) => ['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(el).overflowX)
+  const out: string[] = []
+  for (const el of document.querySelectorAll('#root *')) {
+    const box = el.getBoundingClientRect()
+    if (!box.width || box.right <= edge || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue
+    let parent = el.parentElement
+    let held = false
+    while (parent && parent.id !== 'root') {
+      if (scrolls(parent) && parent.getBoundingClientRect().right <= edge) { held = true; break }
+      parent = parent.parentElement
+    }
+    if (!held) out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} → ${Math.round(box.right)} px`)
+  }
+  return out.slice(0, 10)
+})
+
+test('телефон 360 px: ни один раздел не уезжает вбок', async ({ page }) => {
+  await phone(page)
+  await page.setViewportSize({ width: 360, height: 780 })
+  for (const path of ['/', '/?view=map', '/decisions', '/more', '/orders/new', '/status', '/tours', '/vehicles', '/vehicles/v1', '/customers',
+    '/analytics', '/settings', '/team', '/dispatchers', '/history', '/help']) {
+    await page.goto(path)
+    await page.waitForLoadState('networkidle')
+    expect(await stickingOut(page), `${path} шире экрана`).toEqual([])
+  }
+})
