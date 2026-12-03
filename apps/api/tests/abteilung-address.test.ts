@@ -64,6 +64,18 @@ describe("a trailer swap at the trailer yard (tour 20569635, 02.12.2026)", () =>
     }
   });
 
+  it("tour 20570040 «vorladen//Lager für Borken D81»: the yard without its name in the street, then the row in Borken", async () => {
+    const yardRow = { ...yard, company: "Schnellecke Transportlogistik GmbH", address: "Traileryard Zwickau Büttenstraße 4 D, 08058 Zwickau" };
+    const zenda = { sequence: 2, type: "UNLOAD", company: "Zenda Dienstleistungen GmbH", address: "Am Kraftwerk 23, D 34582 Borken", city: "Borken", appointmentLocal: null, referenceNumbers: [], sourcePage: 1, confidence: 0.9 };
+    const code = { sequence: 3, type: "UNLOAD", company: "D81", address: "D81", city: "Borken", appointmentLocal: null, referenceNumbers: [], sourcePage: 1, confidence: 0.4 };
+    const draft = await readTour("vorladen//Lager für Borken D81", [yardRow, zenda, code], { trailerPlate: "TRAILER-STZ" });
+    expect(draft.stops).toHaveLength(2);
+    expect(draft.stops[0]).toMatchObject({ type: "LOAD", address: "Büttenstraße 4, 08058 Zwickau", city: "Zwickau" });
+    expect(draft.stops[0]!.instructions).toContain("Смена прицепа в Trailer Yard");
+    expect(draft.stops[1]).toMatchObject({ type: "UNLOAD", company: "Zenda Dienstleistungen GmbH", address: "Am Kraftwerk 23, D 34582 Borken", city: "Borken" });
+    expect(draft.stops[1]!.referenceNumbers).toContain("D81");
+  });
+
   it("the Abteilung's address loses the company written before the street", async () => {
     const draft = await readTour("TY für VW Hannover", [vw], { departmentAddress: "Schnellecke Transportlogistik GmbH Büttenstraße 4 D 08058 Zwickau" });
     expect(draft.stops[0]).toMatchObject({ company: "Schnellecke Transportlogistik GmbH", address: "Büttenstraße 4 D 08058 Zwickau" });

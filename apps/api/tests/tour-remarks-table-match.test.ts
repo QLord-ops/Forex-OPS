@@ -46,6 +46,42 @@ describe("«Avis» numbers after a place", () => {
   });
 });
 
+// Owner, 03.12.2026: «если в описании тура написан город и рядом цифры, адрес должен искаться в самом Auftrag».
+describe("digits written next to a town are never the town", () => {
+  const TALKE = { company: "ALFRED TALKE GmbH & Co. KG", address: "Justus-von-Liebig-Str. 23, D 01987 Schwarzheide", city: "Schwarzheide", type: "LOAD" as const };
+  const PROSEAT = { company: "Proseat GmbH + Co. KG", address: "In der Tütenbecke 27, D 32339 Espelkamp", city: "Espelkamp" };
+  const ZENDA = { company: "Zenda Dienstleistungen GmbH", address: "Am Kraftwerk 23, D 34582 Borken", city: "Borken" };
+  // What the model returned on 03.12: the words of the Tourbemerkung as a stop.
+  const UHR = { company: "Espelkamp 04.12. 8-11", address: "Uhr", city: "Uhr" };
+
+  it("tour 20570118 «Proseat Sshwarzheide für Espelkamp 04.12. 8-11 Uhr»: the rows of both towns, the window from the remark", async () => {
+    const draft = await read("Proseat Sshwarzheide für Espelkamp 04.12. 8-11 Uhr", [TALKE, PROSEAT, UHR]);
+    expect(draft.stops.map((stop) => [stop.type, stop.company, stop.address, stop.city])).toEqual([
+      ["LOAD", "ALFRED TALKE GmbH & Co. KG", "Justus-von-Liebig-Str. 23, D 01987 Schwarzheide", "Schwarzheide"],
+      ["UNLOAD", "Proseat GmbH + Co. KG", "In der Tütenbecke 27, D 32339 Espelkamp", "Espelkamp"]
+    ]);
+    expect(draft.stops[1]).toMatchObject({ appointmentWindowStartLocal: expect.stringMatching(/^\d{4}-12-04T08:00$/), appointmentWindowEndLocal: expect.stringMatching(/^\d{4}-12-04T11:00$/) });
+    expect(JSON.stringify(draft.stops)).not.toContain("Uhr");
+  });
+
+  it("tour 20570040 «… für Borken D81»: the row in Borken, D81 is its Abladestelle", async () => {
+    const draft = await read("Hydro Crimmitschau für Borken D81", [{ company: "Hydro", address: "Robert-Koch-Str. 4, D 08451 Crimmitschau", city: "Crimmitschau", type: "LOAD" }, ZENDA]);
+    expect(draft.stops[1]).toMatchObject({ type: "UNLOAD", company: "Zenda Dienstleistungen GmbH", address: "Am Kraftwerk 23, D 34582 Borken", city: "Borken" });
+    expect(draft.stops[1]!.referenceNumbers).toContain("D81");
+    expect(draft.warnings.map((warning) => warning.code)).not.toContain("TABLE_STOPS_NOT_IN_TOUR_REMARKS");
+  });
+
+  it("takes codes, days and hours out of the place", () => {
+    expect(splitTourRemarkParts("Borken D81")).toEqual([{ label: "Borken", references: ["D81"], cargo: null }]);
+    expect(splitTourRemarkParts("Espelkamp 04.12. 8-11 Uhr")).toEqual([{ label: "Espelkamp", references: [], cargo: null, schedule: { day: 4, month: 12, from: "08:00", to: "11:00" } }]);
+    expect(splitTourRemarkParts("VW Wolfsburg am 05.12.26 um 13:30 Uhr")).toEqual([{ label: "VW Wolfsburg", references: [], cargo: null, schedule: { day: 5, month: 12, year: 2026, from: "13:30" } }]);
+    // Still places: a town after its postcode digits, a company «am» a river, a number that is no day.
+    expect(splitTourRemarkParts("87 Wolfertschwenden")).toEqual([{ label: "Wolfertschwenden", references: [], cargo: null, postalPrefix: "87" }]);
+    expect(splitTourRemarkParts("Frankfurt am Main")).toEqual([{ label: "Frankfurt am Main", references: [], cargo: null }]);
+    expect(splitTourRemarkParts("MB Sindelfingen 131 LG")).toEqual([{ label: "MB Sindelfingen", references: ["131"], cargo: "Leergut" }]);
+  });
+});
+
 const DAIMLER = { company: "Daimler Buses GmbH", address: "Otto-Renner-Str. 40, D 89231 Neu-Ulm", city: "Neu-Ulm" };
 const PESTER = { company: "Pester Pac", address: "Haupstrasse 50, D 87787 Wolfertschwenden", city: "Wolfertschwenden" };
 const codes = (draft: { warnings: Array<{ code: string }> }) => draft.warnings.map((warning) => warning.code);

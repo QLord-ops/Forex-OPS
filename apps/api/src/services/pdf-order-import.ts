@@ -87,7 +87,7 @@ const ROUTE_SOURCE_RULE =
   "Never add a city merely because it appears in a table, direct-delivery note or address block. If the same loading or unloading location appears in several rows or pages, return exactly one stop for it and combine its supported references and notes. Tourbemerkung determines stop type and order; table rows, Abteilung and address blocks only provide the matching full postal address and stop details. ";
 const ROUTE_DETAILS_RULE =
   "Every unloading location named in Tourbemerkung is its own UNLOAD stop with the receiver's printed postal address (Empfänger, Entladestelle, direct-delivery receiver); never put that address only into the instructions of a loading stop. " +
-  "Abbreviations: 'MB' is Mercedes-Benz, so 'MB Düsseldorf' is the Mercedes-Benz AG plant (Werk) in Düsseldorf printed as Absender or Abladestelle; 'VW' is Volkswagen. Codes written next to a place ('MB Düsseldorf 477339 070A & 070D': the Sendungsnummer suffix 477339, the Abladestelle or Entladezone codes 070A and 070D) are registration references of that stop: put them into its referenceNumbers, never into company, address or city, and never make a stop out of a code alone. 'LG' or 'Leergut' (empties) and 'VG' or 'Vollgut' describe the cargo, never a place: mention them in the stop instructions. 'Avis' (also 'Avis-Nr.') introduces the delivery notice numbers of the place before it: '_MAN München Avis 643374+64593' is one LOAD at MAN in München with references 643374 and 64593 — 'Avis' is never a city, and a number alone after '+' is a reference of the place before it, never a stop. " +
+  "Abbreviations: 'MB' is Mercedes-Benz, so 'MB Düsseldorf' is the Mercedes-Benz AG plant (Werk) in Düsseldorf printed as Absender or Abladestelle; 'VW' is Volkswagen. Codes written next to a place ('MB Düsseldorf 477339 070A & 070D': the Sendungsnummer suffix 477339, the Abladestelle or Entladezone codes 070A and 070D) are registration references of that stop: put them into its referenceNumbers, never into company, address or city, and never make a stop out of a code alone. 'LG' or 'Leergut' (empties) and 'VG' or 'Vollgut' describe the cargo, never a place: mention them in the stop instructions. Anything with digits written after a town is never the town, the company or the address: a code ('Borken D81', 'Hannover H02') is the gate or Abladestelle and goes into referenceNumbers, a date and hours ('Espelkamp 04.12. 8-11 Uhr') are the delivery window of that stop. The stop is the table row of that town: copy its company and complete printed address from the row. 'Avis' (also 'Avis-Nr.') introduces the delivery notice numbers of the place before it: '_MAN München Avis 643374+64593' is one LOAD at MAN in München with references 643374 and 64593 — 'Avis' is never a city, and a number alone after '+' is a reference of the place before it, never a stop. " +
   "Trailer swap: letters directly followed by digits ('M1492', 'AB3222') is a trailer number, and 'TY', 'Traileryard', 'Trailer Yard' or 'vorladen' name the trailer yard where the driver swaps the trailer. 'M1492 für VW Hannover' means 1) LOAD at the trailer yard: take the table row of the Traileryard (for example the Absender 'Traileryard Zwickau, Büttenstraße 4, D 08058 Zwickau'), or the address printed under Abteilung when no such row exists, with the instruction 'Смена прицепа в Trailer Yard: взять M1492'; 2) UNLOAD at VW Hannover. A trailer number is never a company, an address or a city, and is never geocoded. All warnings must be written in Russian.";
 // A Zwickau Auftrag prints no street under Abteilung; the model once borrowed the carrier's own (Mühlenweg 78, Bovenden).
 const DEPARTMENT_ADDRESS_RULE =
@@ -962,8 +962,12 @@ type TourRemarkStop = {
   trailerSwap?: { trailer: string | null };
   /** «VW Hannover - anladen»: words after a dash belong to the stop's note, not to its place. */
   note?: string | null;
+  /** «Espelkamp 04.12. 8-11 Uhr»: when the place expects the truck. */
+  schedule?: RemarkSchedule;
 };
-type TourRemarkPart = { label: string; references: string[]; cargo: string | null; postalPrefix?: string | null; trailerSwap?: { trailer: string | null }; note?: string | null };
+/** «Espelkamp 04.12. 8-11 Uhr»: the day and the hours written next to a place. */
+type RemarkSchedule = { day?: number; month?: number; year?: number; from?: string; to?: string };
+type TourRemarkPart = { label: string; references: string[]; cargo: string | null; postalPrefix?: string | null; trailerSwap?: { trailer: string | null }; note?: string | null; schedule?: RemarkSchedule };
 type ReconciledStop = ParsedStop & { provenance?: StopProvenance; aliasApplied?: boolean; samePlaceAsPrevious?: boolean; postalPrefix?: string };
 type DepartmentDetails = {
   company: string | null;
@@ -1048,7 +1052,8 @@ export function parseTourRemarksRoute(tourRemarks: string | null, learned: Learn
       ...(part.postalPrefix ? { postalPrefix: part.postalPrefix } : {}),
       ...(part.thenLoad && !warehouse && !yard ? { thenLoad: true } : {}),
       ...(part.trailerSwap ? { trailerSwap: part.trailerSwap } : {}),
-      ...(part.note ? { note: part.note } : {})
+      ...(part.note ? { note: part.note } : {}),
+      ...(part.schedule ? { schedule: part.schedule } : {})
     };
   };
   const route = [...loads.map(toStop("LOAD")), ...unloads.map(toStop("UNLOAD"))];
@@ -1084,6 +1089,32 @@ const TRAILER_YARD_WORDS = new Set(["ty", "traileryard", "vorladen"]);
 // «Avis 643374»: the delivery notice of the place, its numbers are references and the word is never the town.
 const REFERENCE_MARKERS = new Set(["avis", "avisnr", "avisnummer"]);
 
+// What stands next to a town and is never the town (owner, 03.12.2026: «город и рядом цифры — адрес ищется в Auftrag»).
+const REMARK_DATE = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{2}|\d{4}))?$/u;
+const REMARK_HOURS = /^(\d{1,2})(?::(\d{2}))?(?:[-–](\d{1,2})(?::(\d{2}))?)?$/u;
+const TIME_WORDS = new Set(["uhr", "h", "am", "ab", "bis", "um", "von"]);
+
+/** «04.12» or «04.12.26» as a day, when it can be one. */
+function remarkDate(word: string): RemarkSchedule | null {
+  const match = REMARK_DATE.exec(word);
+  if (!match) return null;
+  const day = Number(match[1]), month = Number(match[2]);
+  if (day < 1 || day > 31 || month < 1 || month > 12) return null;
+  const year = match[3] ? (match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3])) : undefined;
+  return { day, month, ...(year ? { year } : {}) };
+}
+
+/** «8-11», «08:00-11:30», «13:30» as hours; a bare number is hours only where a day or «Uhr» stands next to it. */
+function remarkHours(word: string, lone: boolean): { from: string; to?: string } | null {
+  const match = REMARK_HOURS.exec(word);
+  if (!match || (!match[2] && !match[3] && !lone)) return null;
+  const clock = (hours: string, minutes?: string) => Number(hours) <= 24 && Number(minutes ?? 0) < 60 ? `${hours.padStart(2, "0")}:${minutes ?? "00"}` : null;
+  const from = clock(match[1]!, match[2]);
+  const to = match[3] ? clock(match[3], match[4]) : undefined;
+  if (!from || to === null || (to && to <= from)) return null;
+  return { from, ...(to ? { to } : {}) };
+}
+
 /** «Trailer Yard», «Trailer-Yard» and «TY» name one place. */
 function withYardWord(text: string): string {
   return text.replace(/\btrailer[\s-]*yard\b/giu, "Traileryard");
@@ -1100,6 +1131,7 @@ function tourRemarkLabelParts(member: string, learned: LearnedImportRules): Tour
   let postalPrefix: string | null = null;
   let trailer: string | null = null;
   let yard = false;
+  const schedule: RemarkSchedule = {};
   // «VW Hannover (H02/U4) - anladen»: what follows a dash is a note, a bracket with digits is the gate or zone code.
   const [placeText = "", ...noteParts] = withYardWord(member).split(/\s+[-–]+\s+|\s+[-–]+$/u);
   const note = noteParts.join(" - ").trim() || null;
@@ -1116,17 +1148,28 @@ function tourRemarkLabelParts(member: string, learned: LearnedImportRules): Tour
     marker = false;
     if (TRAILER_NUMBER.test(word)) { trailer = trailer ?? word; yard = true; continue; }
     if (TRAILER_YARD_WORDS.has(key)) { yard = true; continue; }
+    // «Espelkamp 04.12. 8-11 Uhr»: the day and the hours are when the place expects the truck, never its name.
+    if (index > 0) {
+      const next = (parts[index + 1] ?? "").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+      const day = remarkDate(word);
+      if (day) { Object.assign(schedule, day); continue; }
+      const hours = remarkHours(word, schedule.day !== undefined || normalizeRouteText(next) === "uhr");
+      if (hours && (word.includes(":") || /[-–]/u.test(word) || schedule.day !== undefined || normalizeRouteText(next) === "uhr")) { Object.assign(schedule, hours); continue; }
+      if (TIME_WORDS.has(key) && (key === "uhr" || schedule.from !== undefined || remarkDate(next) || remarkHours(next, true))) continue;
+    }
     // "87 Wolfertschwenden", "38239 Salzgitter": a postcode or its first digits written before the town.
     if (index === 0 && /^(?:\d{1,3}|\d{5})$/u.test(word) && /^\p{L}/u.test(parts[1] ?? "")) { postalPrefix = word; continue; }
     if (key in learned.ignoreLabels) cargo = cargo ?? learned.ignoreLabels[key] ?? null;
     // "MB Sindelfingen 131 LG": a short number after the place is its Abladestelle (table «Abl. 131»), never the town (30.11).
     else if (REFERENCE_TOKEN.test(word) || (index > 0 && SHORT_PLACE_CODE.test(word))) references.push(word.toLocaleUpperCase("de-DE"));
+    // «Borken D81», «Hannover H02»: a code with digits after the place is its gate or Abladestelle, never the town.
+    else if (index > 0 && words.length > 0 && /\d/u.test(word)) references.push(word.toLocaleUpperCase("de-DE"));
     else words.push(raw);
   }
   // A learned label of several words ("leer gut") is dropped as a whole.
   const label = words.join(" ").trim();
   const swap = yard ? { trailerSwap: { trailer } } : {};
-  const noted = note ? { note } : {};
+  const noted = { ...(note ? { note } : {}), ...(label && (schedule.day !== undefined || schedule.from !== undefined) ? { schedule } : {}) };
   if (label && normalizeRouteText(label) in learned.ignoreLabels) return { label: "", references, cargo: cargo ?? learned.ignoreLabels[normalizeRouteText(label)] ?? null, ...swap, ...noted };
   return { label, references, cargo, ...(postalPrefix && label ? { postalPrefix } : {}), ...swap, ...noted };
 }
@@ -1205,7 +1248,7 @@ function reconcileStopsWithTourRemarks(
       if (yardIndex >= 0) {
         used.add(yardIndex);
         const row = candidates[yardIndex]!;
-        return { ...withTourRemarkDetails({ ...row, type: routeStop.type, confidence: Math.max(row.confidence, 0.9) }, routeStop), provenance: "TOUR_REMARKS" as const };
+        return { ...withTourRemarkDetails({ ...row, address: yardAddress(row.address), type: routeStop.type, confidence: Math.max(row.confidence, 0.9) }, routeStop), provenance: "TOUR_REMARKS" as const };
       }
       // No row of its own: the yard is the Abteilung's, as «vorladen» always was read.
       routeStop = { ...routeStop, addressSource: "DEPARTMENT" };
@@ -1537,6 +1580,7 @@ function tourRemarkMatchScore(routeStop: TourRemarkStop, stop: ParsedStop, learn
 /** Codes and cargo from the Tourbemerkung stay with the stop they were written next to. */
 function withTourRemarkDetails(stop: ParsedStop, routeStop: TourRemarkStop): ParsedStop {
   const swap = trailerSwapNote(routeStop);
+  if (routeStop.schedule) stop = withRemarkSchedule(stop, routeStop.schedule);
   if (!routeStop.references.length && !routeStop.cargo && !routeStop.note && !swap) return stop;
   const known = normalizeRouteText(stop.referenceNumbers.join(" ")).split(" ").filter(Boolean);
   const references = routeStop.references.filter((reference) => {
@@ -1550,6 +1594,33 @@ function withTourRemarkDetails(stop: ParsedStop, routeStop: TourRemarkStop): Par
     referenceNumbers: [...stop.referenceNumbers, ...references],
     instructions: [stop.instructions?.trim(), ...notes].filter(Boolean).join("\n") || stop.instructions
   };
+}
+
+/**
+ * «Espelkamp 04.12. 8-11 Uhr»: the hours of the Tourbemerkung become the stop's window when its row prints no time of
+ * its own. The year comes from the row's date, else from today (a December Auftrag for January is next year).
+ */
+function withRemarkSchedule(stop: ParsedStop, schedule: RemarkSchedule, now = new Date()): ParsedStop {
+  const dated = stop as ParsedStop & { appointmentDateLocal?: string | null };
+  if (stop.appointmentLocal || stop.appointmentWindowStartLocal) return stop;
+  const printed = dated.appointmentDateLocal ?? null;
+  let date = printed;
+  if (schedule.day !== undefined && schedule.month !== undefined) {
+    const guess = schedule.year ?? (printed ? Number(printed.slice(0, 4)) : now.getFullYear() + (schedule.month < now.getMonth() + 1 - 6 ? 1 : 0));
+    date = `${guess}-${String(schedule.month).padStart(2, "0")}-${String(schedule.day).padStart(2, "0")}`;
+  }
+  if (!date || !isValidLocalDateTime(`${date}T00:00`)) return stop;
+  if (schedule.from && schedule.to) return { ...stop, appointmentWindowStartLocal: `${date}T${schedule.from}`, appointmentWindowEndLocal: `${date}T${schedule.to === "24:00" ? "23:59" : schedule.to}`, appointmentDateLocal: null } as ParsedStop;
+  if (schedule.from) return { ...stop, appointmentLocal: `${date}T${schedule.from}`, appointmentDateLocal: null } as ParsedStop;
+  return { ...stop, appointmentDateLocal: date } as ParsedStop;
+}
+
+/** «Traileryard Zwickau Büttenstraße 4 D, 08058 Zwickau» → «Büttenstraße 4, 08058 Zwickau»: the yard's name is not its street. */
+function yardAddress(address: string | null): string | null {
+  if (!address) return address;
+  const tidy = address.replace(/\s+D\s*,\s*(?=\d{5}\b)/gu, ", ");
+  const street = withYardWord(tidy).replace(/^\s*(?:Traileryard|TY)\b(?:\s+[^\d\s,]+)*?\s+(?=\S*(?:stra(?:ß|ss)e|str\.|weg|platz|allee|ring|damm|gasse)\b)/iu, "");
+  return street.replace(/^[,\s]+/u, "") || tidy;
 }
 
 /** What the driver does at the yard: «Смена прицепа в Trailer Yard: взять M1492». */
