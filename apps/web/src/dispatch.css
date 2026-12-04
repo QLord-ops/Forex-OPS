@@ -765,6 +765,12 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
   .stop-coords-table td { border: 0; padding: 0; }
   .rules-table td .stop-coords-label { display: block; }
   .stop-coords-table td:last-child .secondary-button { width: 100%; min-height: 40px; justify-content: center; }
+  /* Every table of learned rules is a card per rule too: a box that pans sideways is not allowed on a phone. */
+  .rules-table, .rules-table tbody { display: block; }
+  .rules-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rules-table tr { display: grid; gap: 6px; border-bottom: 1px solid rgb(var(--ln-eef1f5)); padding: 10px 0; }
+  .rules-table td { border: 0; padding: 0; overflow-wrap: anywhere; }
+  .rules-table .rules-actions { justify-content: flex-start; flex-wrap: wrap; white-space: normal; }
 }
 .rules-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 .rules-filter { display: grid; gap: 4px; max-width: 280px; margin-bottom: 12px; }
