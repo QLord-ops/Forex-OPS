@@ -38,7 +38,7 @@ export function AddressRules({ onLoaded }: { onLoaded?: (rules: { total: number;
   return <SettingsSection id="address-rules" titleId="settings-rules" title="Правила адресов" scope="shared"
     subtitle="Когда вы исправляете адрес в распознанном Auftrag, он запоминается здесь, и следующий такой Auftrag заполнится сам.">
     {error ? <p className="quick-order-error" role="alert">{error}</p> : null}
-    {rules.length ? <table className="rules-table">
+    {rules.length ? <div className="overflow-x-auto"><table className="rules-table">
       <thead><tr><th>Из Auftrag</th><th>Адрес</th><th>Termin</th><th><span className="sr-only">Действия</span></th></tr></thead>
       <tbody>{rules.map((rule) => <tr key={rule.id}>
         <td><strong>{rule.pattern}</strong><span>{rule.hits ? `применено ${rule.hits}` : 'новое'}</span></td>
@@ -46,7 +46,7 @@ export function AddressRules({ onLoaded }: { onLoaded?: (rules: { total: number;
         <td><label className="rules-toggle"><input type="checkbox" checked={rule.requiresTermin} disabled={busy === rule.id} onChange={() => void toggleTermin(rule)} />нужен</label></td>
         <td><button type="button" className="icon-button icon-button-compact" onClick={() => void remove(rule)} disabled={busy === rule.id} aria-label={`Удалить правило ${rule.pattern}`}><Trash2 className="h-4 w-4" /></button></td>
       </tr>)}</tbody>
-    </table> : <p className="page-subtitle">Пока нет выученных адресов.</p>}
+    </table></div> : <p className="page-subtitle">Пока нет выученных адресов.</p>}
     <details className="rules-builtin">
       <summary>Встроенный словарь · {builtIn.length}</summary>
       <p><strong>Фирмы:</strong> {companies.map((rule) => `${rule.pattern.toUpperCase()} = ${rule.company}${rule.requiresTermin ? ' (Termin)' : ''}`).join(' · ')}</p>

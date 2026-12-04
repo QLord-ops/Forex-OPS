@@ -59,7 +59,7 @@ export function ImportRules() {
       </select>
     </label> : null}
     {error ? <p className="quick-order-error" role="alert">{error}</p> : null}
-    {rules.length ? <table className="rules-table">
+    {rules.length ? <div className="overflow-x-auto"><table className="rules-table">
       <thead><tr><th>Вид</th><th>Правило</th><th>Заказчик</th><th>Правок</th><th>Включено</th><th><span className="sr-only">Действия</span></th></tr></thead>
       <tbody>{rules.map((rule) => <tr key={rule.id}>
         <td>{KIND_LABEL[rule.kind] ?? rule.kind}</td>
@@ -72,7 +72,7 @@ export function ImportRules() {
           <button type="button" className="icon-button icon-button-compact" onClick={() => remove(rule)} disabled={busy === rule.id} aria-label={`Удалить правило ${describe(rule)}`}><Trash2 className="h-4 w-4" /></button>
         </td>
       </tr>)}</tbody>
-    </table> : <p className="page-subtitle">Пока нет выученных правил: они появятся после ваших правок при проверке Auftrag.</p>}
+    </table></div> : <p className="page-subtitle">Пока нет выученных правил: они появятся после ваших правок при проверке Auftrag.</p>}
     <details className="rules-builtin">
       <summary>Встроенные, для всех заказчиков · {builtIn.length}</summary>
       <p>{builtIn.map(describe).join(' · ')}</p>

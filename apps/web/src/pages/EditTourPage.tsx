@@ -232,7 +232,7 @@ export function EditTourPage() {
             <h3 className="font-semibold">Будущие точки</h3>
             <p className="text-sm text-slate-500">Повторно проверьте изменённые адреса перед сохранением. Сроки необязательны.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" className="secondary-button" onClick={() => addStop('LOAD')}><Plus className="h-4 w-4" /> Добавить загрузку</button>
             <button type="button" className="secondary-button" onClick={() => addStop('UNLOAD')}><Plus className="h-4 w-4" /> Добавить выгрузку</button>
           </div>
