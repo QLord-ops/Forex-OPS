@@ -497,6 +497,11 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
   .settings-nav-link { flex: none; min-height: 36px; border: 1px solid rgb(var(--ln-dbe2ea)); border-radius: 999px; padding: 0 14px; white-space: nowrap; }
   .settings-nav-link[aria-current] { box-shadow: none; border-color: var(--acc); }
 }
+/* Phone: the sections wrap onto lines, nothing is dragged sideways (owner, 04.12.2026). */
+@media (max-width: 767px) {
+  .settings-nav { flex-wrap: wrap; gap: 6px; overflow-x: visible; padding-bottom: 0; }
+  .settings-nav-link { min-height: 36px; padding: 0 12px; font-size: .8125rem; }
+}
 
 /* Dispatchers: one row per person, lines as chips, password reset under the row, switched-off ones behind a filter. */
 .accounts-page { display: grid; width: 100%; max-width: 1320px; margin: 0 auto; gap: 16px; }
@@ -760,6 +765,12 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
   .stop-coords-table td { border: 0; padding: 0; }
   .rules-table td .stop-coords-label { display: block; }
   .stop-coords-table td:last-child .secondary-button { width: 100%; min-height: 40px; justify-content: center; }
+  /* Every table of learned rules is a card per rule too: a box that pans sideways is not allowed on a phone. */
+  .rules-table, .rules-table tbody { display: block; }
+  .rules-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rules-table tr { display: grid; gap: 6px; border-bottom: 1px solid rgb(var(--ln-eef1f5)); padding: 10px 0; }
+  .rules-table td { border: 0; padding: 0; overflow-wrap: anywhere; }
+  .rules-table .rules-actions { justify-content: flex-start; flex-wrap: wrap; white-space: normal; }
 }
 .rules-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 .rules-filter { display: grid; gap: 4px; max-width: 280px; margin-bottom: 12px; }
@@ -830,10 +841,9 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
   .fleet-chips, .fleet-customers { gap: 4px; }
   .filter-chip { padding: 0 10px; }
 }
-/* On a phone the list panel is short: each chip row stays one line and swipes on its own; the panel itself never moves. */
+/* On a phone the chips wrap onto lines: they are behind «Фильтры и подмена», and nothing is dragged sideways (owner, 04.12.2026). */
 @media (max-width: 767px) {
-  .fleet-rail .fleet-chips, .fleet-rail .fleet-customers { flex-wrap: nowrap; margin-right: -16px; overflow-x: auto; padding-right: 16px; scrollbar-width: none; }
-  .fleet-rail .fleet-chips::-webkit-scrollbar, .fleet-rail .fleet-customers::-webkit-scrollbar { display: none; }
+  .fleet-rail .fleet-chips, .fleet-rail .fleet-customers { flex-wrap: wrap; gap: 6px; overflow: visible; }
 }
 
 /* One card per truck: the truck's earlier notifications fold under its card. */

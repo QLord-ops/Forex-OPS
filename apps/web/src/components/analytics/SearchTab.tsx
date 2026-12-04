@@ -71,13 +71,13 @@ function ToursTable({ tours, onSelect, showVehicle = false }: { tours: TourLine[
         {tours.map((tour) => {
           const late = lateText(tour.lateMinutes)
           return <tr key={tour.id}>
-            <td><button type="button" className="analytics-link num" onClick={() => onSelect('tour', tour.id, tour.orderNumber)}>{tour.orderNumber}</button></td>
-            {showVehicle ? <td className="num"><button type="button" className="analytics-truck-button" onClick={() => onSelect('vehicle', tour.vehicleId, `LKW ${tour.vehicleNumber}`)}>LKW {tour.vehicleNumber}</button></td> : null}
-            <td style={{ whiteSpace: 'normal', minWidth: 200 }}>{tour.route || '–'}</td>
-            <td className="num">{tour.trailer ?? '–'}</td>
-            <td className="num analytics-muted">{berlinDayTime(tour.startAt)} – {tour.endAt ? berlinDayTime(tour.endAt) : 'идёт'}</td>
-            <td className="num analytics-right" style={{ fontWeight: 600 }}>{kmText(tour.km)}{tour.km !== null && !tour.kmFinal ? <span className="analytics-muted analytics-small" style={{ display: 'block', fontWeight: 400 }}>пока</span> : null}</td>
-            <td><span className={`analytics-pill analytics-pill-${late.tone}`}>{late.text}</span></td>
+            <td data-label="Auftrag"><button type="button" className="analytics-link num" onClick={() => onSelect('tour', tour.id, tour.orderNumber)}>{tour.orderNumber}</button></td>
+            {showVehicle ? <td className="num" data-label="Машина"><button type="button" className="analytics-truck-button" onClick={() => onSelect('vehicle', tour.vehicleId, `LKW ${tour.vehicleNumber}`)}>LKW {tour.vehicleNumber}</button></td> : null}
+            <td data-label="Маршрут" style={{ whiteSpace: 'normal', minWidth: 200 }}>{tour.route || '–'}</td>
+            <td className="num" data-label="Трейлер">{tour.trailer ?? '–'}</td>
+            <td className="num analytics-muted" data-label="Когда">{berlinDayTime(tour.startAt)} – {tour.endAt ? berlinDayTime(tour.endAt) : 'идёт'}</td>
+            <td className="num analytics-right" data-label="Км" style={{ fontWeight: 600 }}>{kmText(tour.km)}{tour.km !== null && !tour.kmFinal ? <span className="analytics-muted analytics-small" style={{ display: 'block', fontWeight: 400 }}>пока</span> : null}</td>
+            <td data-label="Termin"><span className={`analytics-pill analytics-pill-${late.tone}`}>{late.text}</span></td>
           </tr>
         })}
       </tbody>
@@ -115,7 +115,7 @@ function VehicleResult({ id, period, onSelect }: { id: string; period: Analytics
       <div className="analytics-card">
         <h3>Км по дням</h3>
         <div className="analytics-scroll">
-          <div style={{ minWidth: data.km.days.length > 14 ? data.km.days.length * 30 : undefined }}>
+          <div className={data.km.days.length > 14 ? 'analytics-days-many' : undefined} style={{ minWidth: data.km.days.length > 14 ? data.km.days.length * 30 : undefined }}>
             <div className="analytics-columns" style={{ ['--cols' as string]: data.km.days.length, height: 160 }} role="img" aria-label={`Км по дням: ${data.km.days.map((day) => `${dateOf(day.day)} ${day.km === null ? 'нет данных' : Math.round(day.km)}`).join(', ')}`}>
               {data.km.days.map((day) => <div key={day.day} className="analytics-column"><span>{data.km.days.length > 14 ? '' : day.km === null ? '–' : `${day.source === 'TRIPS' ? '≈' : ''}${Math.round(day.km)}`}</span><i style={{ height: `${Math.max(3, Math.round((day.km ?? 0) / maxKm * 110))}px` }} /></div>)}
             </div>

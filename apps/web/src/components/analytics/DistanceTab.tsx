@@ -47,7 +47,7 @@ export function DistanceTab({ period, filter }: { period: AnalyticsPeriod; filte
           <span className="analytics-hint">км за сутки{todayIndex >= 0 ? ' · сегодня выделено' : ''}</span>
         </div>
         <div className="analytics-scroll">
-          <div style={{ minWidth: many ? data.days.length * 34 : undefined }}>
+          <div className={many ? 'analytics-days-many' : undefined} style={{ minWidth: many ? data.days.length * 34 : undefined }}>
             <div className="analytics-columns" style={{ ['--cols' as string]: data.days.length }} role="img" aria-label={`Пробег по дням: ${data.days.map((day, index) => `${dateOf(day)} ${km(byDay[index] ?? 0)} км`).join(', ')}`}>
               {data.days.map((day, index) => <div key={day} className={day === today ? 'analytics-column analytics-column-today' : 'analytics-column'}>
                 {many ? null : <span>{km(byDay[index] ?? 0)}</span>}
@@ -85,13 +85,13 @@ export function DistanceTab({ period, filter }: { period: AnalyticsPeriod; filte
         </div>
       </div>
       {rows.length ? <div className="analytics-scroll">
-        <table className="analytics-heat">
+        <table className={data.days.length > 7 ? 'analytics-heat analytics-heat-long' : 'analytics-heat'}>
           <thead>
             <tr>
               <th scope="col">Машина</th>
-              {data.days.map((day) => <th key={day} scope="col" className={day === today ? 'analytics-today' : isWeekend(day) ? 'analytics-weekend' : undefined}>{dateOf(day)}<br /><span>{weekdayOf(day)}</span></th>)}
+              {data.days.map((day) => <th key={day} scope="col" className={`analytics-day${day === today ? ' analytics-today' : isWeekend(day) ? ' analytics-weekend' : ''}`}>{dateOf(day)}<br /><span>{weekdayOf(day)}</span></th>)}
               <th scope="col" className="analytics-total">Итого</th>
-              <th scope="col" className="analytics-total">Ø в пути</th>
+              <th scope="col" className="analytics-total analytics-average">Ø в пути</th>
             </tr>
           </thead>
           <tbody>
@@ -100,12 +100,13 @@ export function DistanceTab({ period, filter }: { period: AnalyticsPeriod; filte
           <tfoot>
             <tr>
               <th scope="row">{filter.key ? 'Найденные' : 'Весь парк'}</th>
-              {data.days.map((day, index) => <td key={day} className="num">{km(byDay[index] ?? 0)}</td>)}
+              {data.days.map((day, index) => <td key={day} className="num analytics-day">{km(byDay[index] ?? 0)}</td>)}
               <td className="analytics-total num">{km(total)}</td>
-              <td />
+              <td className="analytics-average" />
             </tr>
           </tfoot>
         </table>
+        {data.days.length > 7 ? <p className="analytics-phone-note">Км по каждому дню — на компьютере или в Excel.</p> : null}
       </div> : <p className="analytics-empty">{filter.key ? `По «${filter.query}» машин с пробегом нет.` : 'За этот период пробега нет. Он считается по Webfleet с выкладки этой версии и за 5 дней GPS до неё.'}</p>}
     </section>
   </div>
@@ -120,11 +121,11 @@ function Row({ row, days, today, period }: { row: DistanceRow; days: string[]; t
     {days.map((day) => {
       const cell = row.days[day]
       const approx = cell?.source === 'TRIPS'
-      return <td key={day} className={`${heatOf(cell)}${day === today ? ' heat-today' : ''}`} title={!cell ? 'Нет данных Webfleet' : approx ? 'По поездкам Webfleet: одометр не пришёл' : 'По одометру Webfleet'}>
+      return <td key={day} className={`analytics-day ${heatOf(cell)}${day === today ? ' heat-today' : ''}`} title={!cell ? 'Нет данных Webfleet' : approx ? 'По поездкам Webfleet: одометр не пришёл' : 'По одометру Webfleet'}>
         {!cell ? '–' : `${approx ? '≈ ' : ''}${km(cell.km)}`}
       </td>
     })}
     <td className="analytics-total num">{km(row.totalKm)}</td>
-    <td className="analytics-total num" style={{ fontWeight: 400 }}>{row.averageKm !== null ? km(row.averageKm) : '–'}</td>
+    <td className="analytics-total analytics-average num" style={{ fontWeight: 400 }}>{row.averageKm !== null ? km(row.averageKm) : '–'}</td>
   </tr>
 }

@@ -68,6 +68,8 @@
 .analytics-match:hover { text-decoration: underline; }
 .analytics-match:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
+.analytics-phone-note { display: none; }
+
 /* Tabs */
 .analytics-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--an-line); scrollbar-width: none; }
 .analytics-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 14px; border-bottom: 2px solid transparent; color: var(--an-body); font-size: .9375rem; font-weight: 500; white-space: nowrap; }
@@ -239,4 +241,44 @@
   .analytics-stack-row > :last-child { grid-column: 2; text-align: left !important; }
   .analytics-quality { grid-template-columns: 1fr; }
   .analytics-tab-search { margin-left: 0; }
+}
+/* Phone: nothing is dragged sideways (owner, 04.12.2026). */
+@media (max-width: 767px) {
+  .analytics-tabs { flex-wrap: wrap; gap: 0; overflow-x: visible; }
+  .analytics-tab { flex: 1 1 auto; justify-content: center; min-height: 40px; padding: 0 4px; font-size: .8125rem; }
+  .analytics-tab svg { display: none; }
+  .analytics-scroll { overflow-x: visible; }
+  /* Charts by day take the width they have; with many days every seventh is labelled. */
+  .analytics-scroll > div { min-width: 0 !important; }
+  .analytics-columns, .analytics-column-labels { gap: clamp(1px, calc(60px / var(--cols, 7)), 8px); padding: 0; }
+  .analytics-column span { font-size: .625rem; }
+  .analytics-column i { border-radius: 3px 3px 1px 1px; }
+  .analytics-column-labels { font-size: .625rem; }
+  .analytics-column-labels > div { overflow: visible; white-space: nowrap; }
+  .analytics-days-many .analytics-column-labels > div { visibility: hidden; }
+  .analytics-days-many .analytics-column-labels > div:nth-child(7n + 1) { visibility: visible; }
+  /* Rows as cards: a cell under a cell with its column name. */
+  .analytics-table, .analytics-table tbody { display: block; }
+  .analytics-table thead { display: none; }
+  .analytics-table tr { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--an-line); }
+  .analytics-table tr:first-child { border-top: 0; }
+  .analytics-table th, .analytics-table td { display: flex; align-items: baseline; gap: 10px; min-width: 0 !important; padding: 0; border-top: 0; white-space: normal !important; overflow-wrap: anywhere; text-align: left !important; }
+  .analytics-table th[scope="row"] { display: block; font-size: .9375rem; }
+  .analytics-table [data-label]::before { content: attr(data-label); flex: 0 0 6.5rem; color: var(--an-muted); font-size: .75rem; font-weight: 500; }
+  .analytics-table td > div { flex: 1 1 0; min-width: 0; }
+  .analytics-table .analytics-calendar { grid-template-columns: repeat(var(--days, 30), minmax(0, 1fr)); gap: clamp(1px, calc(40px / var(--days, 30)), 3px); }
+  .analytics-table .analytics-calendar i { width: auto; height: 16px; border-radius: 2px; }
+  /* Km by day and truck: a week fits narrowed; a longer period keeps the totals, the days are in Excel. */
+  .analytics-heat { border-spacing: 2px; font-size: .6875rem; table-layout: fixed; }
+  .analytics-heat th { padding: 2px 1px; font-size: .625rem; }
+  .analytics-heat thead th:first-child, .analytics-heat tbody th, .analytics-heat tfoot th { width: 4.25rem; padding: 4px 2px; font-size: .6875rem; overflow-wrap: anywhere; }
+  .analytics-heat tbody th span { font-size: .625rem; }
+  .analytics-heat td { min-width: 0; padding: 8px 0; border-radius: 5px; }
+  .analytics-heat .analytics-total { width: 2.75rem; padding-right: 2px; }
+  .analytics-heat .analytics-average { display: none; }
+  .analytics-heat-long { table-layout: auto; font-size: .8125rem; }
+  .analytics-heat-long .analytics-day { display: none; }
+  .analytics-heat-long .analytics-average { display: table-cell; }
+  .analytics-heat-long .analytics-total { width: auto; }
+  .analytics-phone-note { display: block; color: var(--an-muted); font-size: .8125rem; }
 }

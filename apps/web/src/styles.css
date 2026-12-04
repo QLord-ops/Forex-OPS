@@ -607,6 +607,32 @@ main a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .data-table td { overflow-wrap: normal; word-break: normal; }
 .data-table td.tabular-nums, .data-table td:first-child, .data-table td:nth-child(2), .data-table td:nth-child(3) { white-space: nowrap; }
 
+/* Phone (owner, 04.12.2026: «страницы катаются налево и направо»): a row is a card, each cell under the other with its column name. */
+@media (max-width: 767px) {
+  .data-table-wrap { overflow-x: visible; }
+  .data-table, .data-table tbody { display: block; min-width: 0; }
+  .data-table thead { display: none; }
+  .data-table tr { display: grid; gap: 4px; padding: 12px; }
+  .data-table td, .data-table td.tabular-nums, .data-table td:first-child, .data-table td:nth-child(2), .data-table td:nth-child(3) { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: baseline; gap: 12px; max-width: none; padding: 0; white-space: normal; overflow-wrap: anywhere; }
+  .data-table td::before { color: var(--text-muted); font-size: .75rem; font-weight: 500; }
+  .data-table td[colspan] { display: block; }
+  .data-table td[colspan]::before { content: none; }
+  .data-table td > * { justify-self: start; }
+  .data-table td > .flex { justify-content: flex-start; flex-wrap: wrap; }
+  .data-table td:nth-child(1)::before { content: var(--col-1, ''); }
+  .data-table td:nth-child(2)::before { content: var(--col-2, ''); }
+  .data-table td:nth-child(3)::before { content: var(--col-3, ''); }
+  .data-table td:nth-child(4)::before { content: var(--col-4, ''); }
+  .data-table td:nth-child(5)::before { content: var(--col-5, ''); }
+  .data-table td:nth-child(6)::before { content: var(--col-6, ''); }
+  .data-table td:nth-child(7)::before { content: var(--col-7, ''); }
+  .data-table td:nth-child(8)::before { content: var(--col-8, ''); }
+  .data-table td:nth-child(9)::before { content: var(--col-9, ''); }
+  .data-table td:nth-child(10)::before { content: var(--col-10, ''); }
+  .data-table td:nth-child(11)::before { content: var(--col-11, ''); }
+  .data-table td:nth-child(12)::before { content: var(--col-12, ''); }
+}
+
 .stop-marker { z-index: 2; }
 @container stage (min-width: 56rem) {
   .map-action-dock { top: .75rem; }

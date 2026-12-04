@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
+import { sideways } from './sideways'
+
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 }
@@ -96,4 +98,18 @@ test('Ночная смена на компьютере', async ({ page }) => {
   await page.goto('/settings')
   await expect(page.getByRole('region', { name: 'Правила адресов' })).toBeVisible()
   await page.screenshot({ path: 'test-results/settings-admin-dark.png', fullPage: true })
+})
+
+// Owner, 04.12.2026: on a phone the strip of sections was dragged sideways.
+test.describe('настройки на телефоне', () => {
+  test.use({ viewport: { width: 360, height: 740 } })
+
+  test('разделы переносятся по строкам, ничего не катается вбок', async ({ page }) => {
+    await signedIn(page, 'admin')
+    await page.goto('/settings')
+    const sections = page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('link')
+    await expect(sections).toHaveCount(11)
+    expect(await sideways(page)).toEqual([])
+    expect(new Set(await sections.evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)))).size).toBeGreaterThan(1)
+  })
 })
