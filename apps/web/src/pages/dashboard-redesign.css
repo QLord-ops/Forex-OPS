@@ -354,9 +354,8 @@ button.fleet-summary-item:focus-visible { outline: 2px solid var(--focus); outli
 
 /* ---- Phone: the shift summary is a strip of its own above the map buttons ---- */
 @media (max-width: 767px) {
-  .dashboard-stage .fleet-summary { top: 8px; right: 8px; left: 8px; overflow-x: auto; border-radius: 14px; scrollbar-width: none; }
-  .dashboard-stage .fleet-summary::-webkit-scrollbar { display: none; }
-  .fleet-summary-item { min-width: 0; flex: 1 0 auto; padding: 3px 7px; }
+  .dashboard-stage .fleet-summary { top: 8px; right: 8px; left: 8px; overflow: hidden; border-radius: 14px; }
+  .fleet-summary-item { min-width: 0; flex: 1 1 auto; padding: 3px 5px; }
   .fleet-summary-item span { font-size: .6875rem; }
   /* The longest wait is on the trucks' own cards; five figures fit the width. */
   .fleet-summary > :nth-child(6) { display: none; }

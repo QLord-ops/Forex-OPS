@@ -1,5 +1,6 @@
 import { devices, expect, test, type Page, type Route } from '@playwright/test'
 
+import { sideways as pans } from './sideways'
 import { textClashes } from './text-clashes'
 
 // The phone: Chromium in the Pixel 5 profile (touch, 393 px wide).
@@ -151,4 +152,28 @@ test('телефон: в панели машины внизу карты тек�
     expect(await sideways(page)).toBe(0)
     await page.getByRole('button', { name: 'Свернуть панель машины' }).click()
   }
+})
+
+// Owner, 04.12.2026: «некоторые страницы катаются налево и направо».
+test('телефон: ничего не катается вбок — туры карточками, фильтры в несколько строк', async ({ page }) => {
+  await phone(page)
+  const tour = (id: string, order: string, status: string) => ({ ...row(id, '321').tour, id, orderNumber: order, status, vehicle: { vehicleNumber: '321' },
+    plannedStartAt: '2026-12-04T05:00:00Z', predictedEta: '2026-12-04T13:30:00Z', predictedDelayMinutes: 375 })
+  await page.route('**/api/tours', (route) => json(route, [tour('t1', '71123727', 'ACTIVE'), tour('t2', 'DEMO-936-B-2 Nachtrag', 'QUEUED')]))
+
+  await page.goto('/tours')
+  const cell = page.getByRole('cell', { name: 'Заказ 71123727' })
+  await expect(cell).toBeVisible()
+  expect(await pans(page)).toEqual([])
+  // A card: the column name stands before the value, the head row is gone.
+  expect(await cell.evaluate((element) => getComputedStyle(element, '::before').content)).toBe('"Заказ"')
+  await expect(page.getByRole('columnheader', { name: 'Грузовик' })).toBeHidden()
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Фильтры и подмена' }).click()
+  await expect(page.locator('.fleet-chips')).toBeVisible()
+  expect(await pans(page)).toEqual([])
+  await page.goto('/?view=map')
+  await expect(page.locator('.dashboard-stage .fleet-summary')).toBeVisible()
+  expect(await pans(page)).toEqual([])
 })

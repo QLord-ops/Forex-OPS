@@ -65,20 +65,20 @@ export function TrailersTab({ period, filter }: { period: AnalyticsPeriod; filte
               const used = new Set(item.usedDays ?? [])
               return <tr key={item.trailer}>
                 <th scope="row"><Link className="analytics-truck-button" to={search('trailer', item.trailer, item.trailer)}>{item.trailer}</Link></th>
-                {calendar ? <td>
+                {calendar ? <td data-label="По дням">
                   <div className="analytics-calendar" style={{ ['--days' as string]: days.length }} role="img" aria-label={`${item.trailer}: в туре ${item.days} из ${days.length} дней`}>
                     {days.map((day) => <i key={day} className={`${used.has(day) ? 'used' : ''}${day === today ? ' today' : ''}`} title={`${day.slice(8, 10)}.${day.slice(5, 7)} ${used.has(day) ? 'в туре' : 'свободен'}`} />)}
                   </div>
                 </td> : null}
-                <td className="num analytics-right"><b>{item.days}</b><span className="analytics-muted analytics-small" style={{ display: 'block' }}>{Math.round(item.days / days.length * 100)}%</span></td>
-                <td className="num analytics-right">{item.tours}</td>
-                <td className="num analytics-right">{kmText(item.km)}</td>
-                <td>
+                <td className="num analytics-right" data-label="Дней"><b>{item.days}</b><span className="analytics-muted analytics-small" style={{ display: 'block' }}>{Math.round(item.days / days.length * 100)}%</span></td>
+                <td className="num analytics-right" data-label="Туров">{item.tours}</td>
+                <td className="num analytics-right" data-label="Км">{kmText(item.km)}</td>
+                <td data-label="С машинами">
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                     {item.vehicles.map((vehicle) => <Link key={vehicle.vehicleId} className="analytics-truck-chip" to={search('vehicle', vehicle.vehicleId, `LKW ${vehicle.vehicleNumber}`)}>LKW {vehicle.vehicleNumber} · {tours(vehicle.tours)}</Link>)}
                   </div>
                 </td>
-                <td className="num" style={{ color: item.currentVehicle ? 'var(--an-text)' : 'var(--an-muted)' }}>{item.currentVehicle ? `на LKW ${item.currentVehicle.vehicleNumber}` : 'свободен'}</td>
+                <td className="num" data-label="Сейчас" style={{ color: item.currentVehicle ? 'var(--an-text)' : 'var(--an-muted)' }}>{item.currentVehicle ? `на LKW ${item.currentVehicle.vehicleNumber}` : 'свободен'}</td>
               </tr>
             })}
           </tbody>

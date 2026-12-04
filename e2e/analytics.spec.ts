@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
+import { sideways } from './sideways'
+
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 }
@@ -144,4 +146,32 @@ test('аналитика: поиск — Auftrag, его маршрут с км 
   await expect(page.getByRole('heading', { name: /LKW 187/ })).toBeVisible()
   await expect(page.getByText('Ведёт Anna Demo · сейчас с трейлером GÖ-FX 503')).toBeVisible()
   await expect(page).toHaveURL(/type=vehicle&id=v1/)
+})
+
+// Owner, 04.12.2026: on a phone nothing is dragged sideways, also with 90 days on the page.
+test.describe('аналитика на телефоне', () => {
+  test.use({ viewport: { width: 360, height: 740 } })
+
+  test('вкладки в одну строку, трейлеры карточками, пробег за 90 дней — итоги без дней', async ({ page }) => {
+    const days = Array.from({ length: 90 }, (_, index) => new Date(Date.UTC(2026, 8, 2 + index)).toISOString().slice(0, 10))
+    const km = Object.fromEntries(days.map((day, index) => [day, { km: 300 + index, source: 'ODOMETER' }]))
+    await mock(page, (path) => {
+      if (path === '/analytics/trailers') return { ...trailers, from: days[0], to: days[89], trailers: [{ ...trailers.trailers[0], usedDays: days.slice(0, 40), days: 40 }] }
+      if (path === '/analytics/distance') return { ...distance, from: days[0], to: days[89], days, vehicles: [{ ...distance.vehicles[0], days: km, totalKm: 31005 }],
+        totals: { km: 31005, byDay: Object.fromEntries(days.map((day, index) => [day, 300 + index])) } }
+      return undefined
+    })
+    await page.goto(`/analytics?tab=trailers&from=${days[0]}&to=${days[89]}`)
+    await expect(page.getByRole('img', { name: 'GÖ-FX 12: в туре 40 из 90 дней' })).toBeVisible()
+    expect(await sideways(page)).toEqual([])
+    const tabs = await page.getByRole('tab').evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)))
+    expect(new Set(tabs).size).toBe(1)
+
+    await page.getByRole('tab', { name: 'Пробег' }).click()
+    await expect(page.getByLabel('Машины по дням').getByRole('link', { name: 'LKW 187' })).toBeVisible()
+    expect(await sideways(page)).toEqual([])
+    await expect(page.getByText('Км по каждому дню — на компьютере или в Excel.')).toBeVisible()
+    await expect(page.locator('.analytics-heat .analytics-day').first()).toBeHidden()
+    await expect(page.locator('.analytics-heat tbody .analytics-total').first()).toContainText('31 005')
+  })
 })
