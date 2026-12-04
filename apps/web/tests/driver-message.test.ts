@@ -30,6 +30,10 @@ describe('the Auftrag as text for the driver (owner, 16.11)', () => {
     expect(driverMessage(tour([{ ...vw, sequence: 1, type: 'LOAD' }, unload]))).not.toContain('Truck')
     expect(driverMessage(tour([{ ...vw, sequence: 1, completedAt: '2026-12-04T08:00:00Z' }, unload]))).not.toContain('Truck')
     expect(driverMessage(tour([load, { ...vw, company: 'VWR International' }]))).not.toContain('Truck')
+    // Audi plants too (owner, 04.12.2026); «Audiovision» is not Audi.
+    expect(driverMessage(tour([load, { ...vw, company: 'AUDI AG', address: 'Auto-Union-Straße 1, 85057 Ingolstadt' }])).endsWith(line)).toBe(true)
+    expect(driverMessage(tour([load, { ...vw, company: 'Audi Neckarsulm Tor 6' }]))).toContain(line)
+    expect(driverMessage(tour([load, { ...vw, company: 'Audiovision GmbH' }]))).not.toContain('Truck')
   })
 
   it('gives the day alone without a Termin, and no links or loading meters', () => {

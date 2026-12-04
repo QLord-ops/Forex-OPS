@@ -4,7 +4,7 @@ import { sharedTerminOf } from './tours'
 /**
  * The Auftrag as the driver gets it in WhatsApp, laid out like the owner's own messages (16.11.2026): few signs, «Загрузка Nr. 1»,
  * the full address in lines (firm, street with number, postcode with town), the date, a time only with a Termin, and the
- * stop's own Referenz. No links, no notes; under the stops one bold line when the tour unloads at a Volkswagen plant.
+ * stop's own Referenz. No links, no notes; under the stops one bold line when the tour unloads at a Volkswagen or Audi plant.
  * Never a phone, the driver's name or the system's own notes. A future WhatsApp bot sends the same text.
  */
 export function driverMessage(tour: Pick<Tour, 'orderNumber' | 'stops'>): string {
@@ -12,15 +12,15 @@ export function driverMessage(tour: Pick<Tour, 'orderNumber' | 'stops'>): string
   const open = stops.filter((stop) => !stop.completedAt)
   const shown = open.length ? open : stops
   // No notes: the Tourbemerkung and stop notes are written for the dispatcher, not the driver (owner, 16.11).
-  return [`📄 Auftrag: ${tour.orderNumber}`, ...shown.map((stop) => stopBlock(stops, stop)), ...(shown.some(unloadsAtVolkswagen) ? [TRUCK_APP_NOTE] : [])].join('\n\n')
+  return [`📄 Auftrag: ${tour.orderNumber}`, ...shown.map((stop) => stopBlock(stops, stop)), ...(shown.some(unloadsAtTruckAppPlant) ? [TRUCK_APP_NOTE] : [])].join('\n\n')
 }
 
-/** Under the stops, in WhatsApp bold (owner, 03.12.2026): Volkswagen plants take a truck only through their «Truck» app. */
+/** Under the stops, in WhatsApp bold (owner, 03.12.2026): Volkswagen and Audi plants take a truck only through their «Truck» app. */
 export const TRUCK_APP_NOTE = '*Обязательно используйте приложение Truck!!!*'
 
-/** An unloading at a Volkswagen plant: «Volkswagen AG», «VW Hannover», «Volkswagen Sachsen GmbH». */
-function unloadsAtVolkswagen(stop: Stop): boolean {
-  return stop.type === 'UNLOAD' && /(^|[^\p{L}])(volkswagen|vw)([^\p{L}]|$)/iu.test(stop.company ?? '')
+/** An unloading at a Volkswagen or Audi plant: «Volkswagen AG», «VW Hannover», «Audi AG», «AUDI Ingolstadt» (owner, 04.12.2026). */
+function unloadsAtTruckAppPlant(stop: Stop): boolean {
+  return stop.type === 'UNLOAD' && /(^|[^\p{L}])(volkswagen|vw|audi)([^\p{L}]|$)/iu.test(stop.company ?? '')
 }
 
 /** «Загрузка Nr. 2»: counted per kind over the whole tour, so the numbers stay put while stops get done. */
