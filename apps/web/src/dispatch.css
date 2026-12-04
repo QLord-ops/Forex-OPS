@@ -396,7 +396,7 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
 
 /* ---- Other pages ---- */
 .section-title { color: rgb(var(--tx-0f172a)); font-size: 1rem; font-weight: 600; }
-.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
 .stat-tile { display: grid; gap: 4px; border: 1px solid rgb(var(--ln-e3e8ef)); border-radius: 12px; background: rgb(var(--bg-ffffff)); padding: 16px; }
 .stat-tile dt { color: rgb(var(--tx-475569)); font-size: .8125rem; }
 .stat-tile dd { color: rgb(var(--tx-0f172a)); font-size: 1.75rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -487,7 +487,7 @@ button.decision-card-title:focus-visible { outline: 2px solid var(--focus); outl
 .settings-chip { display: inline-flex; min-height: 32px; align-items: center; border: 1px solid rgb(var(--ln-dbe2ea)); border-radius: 999px; padding: 0 12px; color: rgb(var(--tx-0f172a)); font-size: .8125rem; font-weight: 500; }
 .settings-chip:hover { background: rgb(var(--bg-f1f5f9)); }
 .settings-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.settings-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; scroll-margin-top: 16px; }
+.settings-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; scroll-margin-top: 16px; }
 @media (max-width: 1023px) {
   .settings-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
