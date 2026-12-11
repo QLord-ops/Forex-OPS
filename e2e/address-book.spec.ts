@@ -68,6 +68,74 @@ test('адреса Webfleet подсказываются в маршруте: в
   expect(searches.every((query) => query.length >= 2)).toBe(true)
 })
 
+// Owner, 11.12.2026: any start point, not only a truck; a typed postcode offers the towns with it.
+test('маршрут от любого адреса: индекс подсказывает города, машина может стартовать не со своей позиции', async ({ page }) => {
+  const scenarios: Array<Record<string, unknown>> = []
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname.replace(/^\/api/, '')
+    if (path === '/auth/session') return json(route, { authenticated: true, role: 'admin', csrfToken: 'e2e' })
+    if (path === '/notifications') return json(route, { notifications: [] })
+    if (path === '/dashboard') return json(route, { vehicles: [{ vehicle, tour: null, statusText: 'IDLE' }] })
+    if (path === '/vehicles' && route.request().method() === 'GET') return json(route, [vehicle])
+    if (path === '/addresses/search') {
+      const q = url.searchParams.get('q') ?? ''
+      return json(route, { suggestions: [], towns: /^371/.test(q) ? [{ postalCode: '37120', city: 'Bovenden', district: 'Göttingen' }, { postalCode: '37124', city: 'Rosdorf', district: 'Göttingen' }] : [] })
+    }
+    if (path === '/route-scenarios/preview') {
+      const body = route.request().postDataJSON() as { vehicleId?: string; originAddress?: string; stops: Array<{ address: string }> }
+      scenarios.push(body)
+      return json(route, { vehicleId: body.vehicleId ?? null, vehicleNumber: body.vehicleId ? '125' : null, originAddress: body.originAddress, generatedAt: '2026-12-11T10:00:00Z',
+        startRange: { earliest: '2026-12-11T10:00:00Z', latest: '2026-12-11T10:00:00Z' }, completion: { earliest: '2026-12-11T12:00:00Z', latest: '2026-12-11T12:00:00Z' },
+        finishToday: 'UNKNOWN', preliminary: true, requiresDailyRest: false, distanceMeters: 150000, geometry: [[9.92, 51.59], [12.37, 51.34]], routingProviders: ['tomtom'],
+        warnings: body.vehicleId ? ['Старт с адреса «37120 Bovenden», а не с позиции машины; часы водителя — как сейчас.'] : [], legs: [], downstreamQueueImpact: [],
+        stops: body.stops.map((stop) => ({ address: stop.address, type: 'VISIT', coords: { latitude: 51.34, longitude: 12.37 }, earliestArrival: '2026-12-11T12:00:00Z', latestArrival: '2026-12-11T12:00:00Z',
+          earliestDeparture: null, latestDeparture: null, risk: 'UNKNOWN', serviceMinMinutes: 0, serviceMaxMinutes: 0 })) })
+    }
+    if (path.startsWith('/vehicles/')) return json(route, path.endsWith('/current-position') ? { position: null } : [])
+    return json(route, [])
+  })
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.abort())
+  await page.route('https://api.tomtom.com/**', (route) => route.abort())
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Маршрут', exact: true }).first().click()
+  const form = page.getByRole('form', { name: 'Построить маршрут' })
+  await expect(form).toContainText('любой адрес: город, индекс, фирма')
+
+  // A postcode is never a truck number: the towns with it are offered.
+  const startField = form.getByLabel('Старт: номер машины или адрес')
+  await startField.fill('37120')
+  const town = form.getByRole('option', { name: /37120 Bovenden/ })
+  await expect(town).toContainText('Göttingen')
+  await expect(town).toContainText('город по индексу')
+  await town.click()
+  await expect(startField).toHaveValue('37120 Bovenden')
+  await expect(form).toContainText('Адрес старта')
+  await form.getByLabel('Конечный адрес').fill('04249 Leipzig')
+  await form.getByRole('button', { name: 'Проложить маршрут' }).click()
+  await expect.poll(() => scenarios.length).toBe(1)
+  expect(scenarios[0]).toEqual({ originAddress: '37120 Bovenden', stops: [{ address: '04249 Leipzig' }] })
+  await expect(form).toContainText('старт 37120 Bovenden')
+
+  // A truck from another place: its hours, the named start.
+  await startField.fill('125')
+  await form.getByRole('option', { name: /LKW 125/ }).click()
+  await form.getByRole('button', { name: 'Старт не с позиции машины' }).click()
+  const from = form.getByLabel('Откуда стартует машина')
+  await from.fill('371')
+  await form.getByRole('option', { name: /37120 Bovenden/ }).click()
+  await expect(from).toHaveValue('37120 Bovenden')
+  await expect(form).toContainText('её часы, старт с адреса ниже')
+  await form.getByRole('button', { name: 'Проложить маршрут' }).click()
+  await expect.poll(() => scenarios.length).toBe(2)
+  expect(scenarios[1]).toMatchObject({ vehicleId: 'veh-1', startMode: 'NOW', originAddress: '37120 Bovenden', stops: [{ address: '04249 Leipzig' }] })
+  await expect(form).toContainText('LKW 125 · старт 37120 Bovenden')
+  await expect(form).toContainText('часы водителя — как сейчас')
+  if (process.env.C_SHOTS) await page.screenshot({ path: 'test-results/route-any-start.png' })
+  await form.getByRole('button', { name: 'Старт с позиции машины' }).click()
+  await expect(from).toHaveCount(0)
+})
+
 for (const role of ['admin', 'dispatcher'] as const) {
   test(`Настройки → «Адреса из Auftrag»: ${role === 'admin' ? 'админ скрывает адрес и собирает адреса прошлых туров' : 'диспетчер только смотрит'}`, async ({ page }) => {
     const rows = [

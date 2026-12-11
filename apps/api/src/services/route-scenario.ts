@@ -12,6 +12,8 @@ const date = z.string().datetime({ offset: true });
 export const routeScenarioInputSchema = z.object({
   vehicleId: z.string().min(1).optional(),
   originAddress: z.string().trim().min(1).max(1000).optional(),
+  // A start picked from the address book: exact coordinates, the start is not geocoded again.
+  originCoords: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).optional(),
   startMode: z.enum(['AFTER_CURRENT_TOUR', 'NOW', 'AFTER_QUEUE']).default('NOW'),
   startAt: date.optional(),
   // The quick map preview skips re-projecting the vehicle's queued tours (saves routing quota).
@@ -75,7 +77,9 @@ export class RouteScenarioService {
 
   async calculate(raw: RouteScenarioInput, now = new Date()) {
     const input = routeScenarioInputSchema.parse(raw);
-    if (input.originAddress) return this.calculateFree(input, now);
+    if (!input.vehicleId) return this.calculateFree(input, now);
+    // A truck with its own start (owner, 11.12.2026): its hours, but from the place the dispatcher named, not from its GPS.
+    const ownStart = input.originAddress ? input.originCoords ?? await geocodeAddress(this.routing, input.originAddress, 'Адрес старта не найден') : null;
     const vehicle = await this.db.vehicle.findUniqueOrThrow({ where: { id: input.vehicleId }, include: {
       issues: { where: { kind: 'BREAKDOWN', resolvedAt: null } },
       tours: { where: { status: { in: ['ACTIVE', 'QUEUED'] } }, orderBy: [{ queueIndex: 'asc' }, { createdAt: 'asc' }],
@@ -90,10 +94,11 @@ export class RouteScenarioService {
     const driver = await this.getDriver(vehicle.id, now).catch(() => null);
     const warnings = new Set<string>();
     const clockUnknown = !driver && snapshot.clockState.kind !== 'KNOWN';
-    let preliminary = clockUnknown || !position.position;
+    let preliminary = clockUnknown || (!ownStart && !position.position);
     if (clockUnknown) warnings.add('Не заполнены исходные часы машины. Прогноз предварительный.');
-    if (!position.position) warnings.add('Неизвестна начальная позиция машины. Время прибытия не определено.');
-    if (position.telemetryStale) { preliminary = true; warnings.add('Позиция машины устарела.'); }
+    if (ownStart) warnings.add(`Старт с адреса «${input.originAddress}», а не с позиции машины; часы водителя — как сейчас.`);
+    else if (!position.position) warnings.add('Неизвестна начальная позиция машины. Время прибытия не определено.');
+    if (!ownStart && position.telemetryStale) { preliminary = true; warnings.add('Позиция машины устарела.'); }
     if (vehicle.manualStoppedAt) { preliminary = true; warnings.add('Машина остановлена. Расчёт условный и не возобновляет движение.'); }
     const breakdowns = vehicle.issues;
     let availableAt = driver?.startsAt && driver.startsAt > now ? driver.startsAt : now;
@@ -108,13 +113,13 @@ export class RouteScenarioService {
     let early: Cursor = { at: now, clock: snapshot.clockState, engine: driver ? new WebfleetEngine(driver.budget) : new ClockEngine(snapshot.clockState) };
     early = wait(early, availableAt);
     let late = cloneCursor(early);
-    let origin = position.position;
+    let origin = ownStart ?? position.position;
     const geometry: Coordinate[] = [];
     const trafficSegments: ScenarioTrafficSegment[] = [];
     let distanceMeters = 0;
     let hadMissingRoute = !origin || breakdowns.some(issue => !issue.expectedResolvedAt);
     if (breakdowns.some(issue => !issue.expectedResolvedAt)) warnings.add('Неизвестно время окончания ремонта: ETA точек не определена.');
-    const prefix = input.startMode === 'NOW' ? [] : input.startMode === 'AFTER_QUEUE' ? tours : tours.filter(t => t.status === 'ACTIVE');
+    const prefix = ownStart || input.startMode === 'NOW' ? [] : input.startMode === 'AFTER_QUEUE' ? tours : tours.filter(t => t.status === 'ACTIVE');
     const downstream = tours.filter(t => !prefix.includes(t));
     const sources = new Set<string>();
     let requiresDailyRest = false;
@@ -194,7 +199,7 @@ export class RouteScenarioService {
         appointmentWindowEndAt: stop.appointmentWindowEndAt ? new Date(stop.appointmentWindowEndAt) : null,
         serviceMinMinutes: stop.serviceMinMinutes ?? (stop.type === 'VISIT' ? 0 : 60),
         serviceMaxMinutes: stop.serviceMaxMinutes ?? (stop.type === 'VISIT' ? 0 : 120)
-      }, { showGeometry: true, seconds: choice?.durationSeconds, leg: { from: index ? input.stops[index - 1].address : `LKW ${vehicle.vehicleNumber}`, to: stop.address } }));
+      }, { showGeometry: true, seconds: choice?.durationSeconds, leg: { from: index ? input.stops[index - 1].address : input.originAddress ?? `LKW ${vehicle.vehicleNumber}`, to: stop.address } }));
     }
     preliminary ||= hadMissingRoute;
     const completion = { earliest: hadMissingRoute ? null : early.at.toISOString(), latest: hadMissingRoute ? null : late.at.toISOString() };
@@ -222,7 +227,7 @@ export class RouteScenarioService {
     early = cloneCursor(baselineEarly); late = cloneCursor(baselineLate); origin = baselineOrigin;
     const baseline = changed.length ? await runPass() : [];
     return { vehicleId: vehicle.id, vehicleNumber: vehicle.vehicleNumber, operationVersion: vehicle.operationVersion,
-      tourVersions: tours.map(t => ({ id: t.id, version: t.planVersion })), startMode: input.startMode,
+      tourVersions: tours.map(t => ({ id: t.id, version: t.planVersion })), startMode: ownStart ? 'NOW' as const : input.startMode, ...(ownStart ? { originAddress: input.originAddress } : {}),
       generatedAt: now.toISOString(), startRange, completion, dayEndsAt: dayEnd.toISOString(), finishToday,
       preliminary, stops, legs, geometry: geometry.map(point => [point.longitude, point.latitude] as [number, number]), trafficSegments, distanceMeters, warnings: [...warnings], routingProviders: [...sources],
       requiresDailyRest: draftRequiresDailyRest,
@@ -233,7 +238,7 @@ export class RouteScenarioService {
 
   /** Explicit A → B preview ignores the selected vehicle, its hours and its operational queue. */
   private async calculateFree(input: z.output<typeof routeScenarioInputSchema>, now: Date) {
-    let origin: Coordinate = await geocodeAddress(this.routing, input.originAddress!, 'Адрес старта не найден');
+    let origin: Coordinate = input.originCoords ?? await geocodeAddress(this.routing, input.originAddress!, 'Адрес старта не найден');
     const stopCoords = await geocodeStops(this.routing, input.stops);
     let early = new Date(Math.max(now.getTime(), input.startAt ? Date.parse(input.startAt) : 0));
     let late = new Date(early);

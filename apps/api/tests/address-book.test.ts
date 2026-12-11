@@ -90,7 +90,8 @@ describe('routes', () => {
     }
     app = Fastify();
     registerDispatcherAuth(app, db as never, { secret: 's'.repeat(32), origins: [ORIGIN] });
-    registerAddressBookRoutes(app, db as unknown as PostgresPrismaClient, sync(async (_c, action) => action === 'showAddressReportExtern' ? [row('u1', 'VW Werk Emden')] : []));
+    registerAddressBookRoutes(app, db as unknown as PostgresPrismaClient, sync(async (_c, action) => action === 'showAddressReportExtern' ? [row('u1', 'VW Werk Emden')] : []), undefined,
+      { postcodeTowns: async (code, town) => [{ postalCode: '37120', city: 'Bovenden', district: 'Göttingen' }].filter((item) => item.postalCode.startsWith(code) && item.city.toLowerCase().startsWith((town ?? '').toLowerCase())) });
     app.setErrorHandler((error, _request, reply) => {
       reply.status(error instanceof z.ZodError ? 400 : (error as { statusCode?: number }).statusCode ?? 500).send({ error: error instanceof Error ? error.message : 'error' });
     });
@@ -101,6 +102,15 @@ describe('routes', () => {
     const response = await app.inject({ method: 'POST', url: '/auth/login', headers: { origin: ORIGIN }, payload: { login, password: `${login} long password` } });
     return { origin: ORIGIN, cookie: String(response.headers['set-cookie']).split(';')[0], 'x-csrf-token': response.json().csrfToken };
   };
+
+  it('a typed postcode offers the towns with it; text without digits asks the register nothing', async () => {
+    const anna = await signIn('anna');
+    const search = async (q: string) => (await app.inject({ method: 'GET', url: `/addresses/search?q=${encodeURIComponent(q)}`, headers: anna })).json();
+    expect((await search('37120')).towns).toEqual([{ postalCode: '37120', city: 'Bovenden', district: 'Göttingen' }]);
+    expect((await search('371 bov')).towns).toHaveLength(1);
+    expect((await search('371 ros')).towns).toEqual([]);
+    expect((await search('bovenden')).towns).toEqual([]);
+  });
 
   it('search needs a session; only an admin refreshes from Webfleet, and the refresh is audited', async () => {
     expect((await app.inject({ method: 'GET', url: '/addresses/search?q=vw' })).statusCode).toBe(401);

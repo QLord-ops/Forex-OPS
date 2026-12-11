@@ -583,7 +583,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   registerVehicleStatusSettingsRoutes(app, prisma);
   registerDailyStatusRoutes(app, dailyStatus);
   registerAnalyticsRoutes(app, prisma, { tourDistance });
-  registerAddressBookRoutes(app, prisma, addressBook, ownAddresses);
+  registerAddressBookRoutes(app, prisma, addressBook, ownAddresses, process.env.OPENPLZ_ENABLED === 'false' ? undefined : openPlz);
   registerOrderDocumentRoutes(app, orderDocuments, importHealth);
   registerImportRuleRoutes(app, importLearning);
   registerCustomerRoutes(app, customerService);

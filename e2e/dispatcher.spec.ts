@@ -249,7 +249,7 @@ test.describe('окно «Маршрут»', () => {
     await expect.poll(() => requests.length).toBe(1)
     expect(requests[0]).toMatchObject({ vehicleId: 'veh-1', startMode: 'NOW', includeQueueImpact: false, stops: [{ address: 'Kassel' }] })
     await expect(form.getByText('245 км')).toBeVisible()
-    await expect(form.getByText('TomTom · с учётом пробок · старт LKW 125')).toBeVisible()
+    await expect(form.getByText('TomTom · с учётом пробок · LKW 125 · от позиции машины')).toBeVisible()
     await expect(form.getByText(/[A-Z]{3,}_[A-Z_]+/)).toHaveCount(0)
   })
 

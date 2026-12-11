@@ -5,6 +5,7 @@ import { searchAddresses, type AddressBookSync } from '../services/address-book.
 import type { AuditActor } from '../services/audit-log.js';
 import { requireDispatcherRoles } from '../services/dispatcher-auth.js';
 import type { OwnAddressBook } from '../services/own-addresses.js';
+import type { PostcodeTown, PostcodeTowns } from '../services/address-check.js';
 
 function actorOf(request: FastifyRequest): AuditActor {
   const session = request.dispatcherSession;
@@ -15,7 +16,7 @@ function actorOf(request: FastifyRequest): AuditActor {
 const PERMISSION_TEXT = 'У пользователя Webfleet нет права читать адреса: его выдаёт администратор Webfleet (Adressen → Lesen).';
 
 /** Saved addresses for suggestions (Webfleet address book + learned sites), the sync status and the admin refresh. */
-export function registerAddressBookRoutes(app: FastifyInstance, prisma: PrismaClient, sync: AddressBookSync, own?: OwnAddressBook) {
+export function registerAddressBookRoutes(app: FastifyInstance, prisma: PrismaClient, sync: AddressBookSync, own?: OwnAddressBook, register?: PostcodeTowns) {
   if (own) {
     // The fleet's own addresses, remembered from confirmed tours.
     app.get('/addresses/own', { preHandler: requireDispatcherRoles('admin', 'dispatcher') }, async (request) => {
@@ -40,7 +41,13 @@ export function registerAddressBookRoutes(app: FastifyInstance, prisma: PrismaCl
 
   app.get('/addresses/search', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request) => {
     const query = z.object({ q: z.string().trim().max(120).default(''), limit: z.coerce.number().int().min(1).max(20).default(8) }).parse(request.query);
-    return { suggestions: await searchAddresses(prisma, query.q, query.limit) };
+    // A postcode typed into the field (owner, 11.12.2026): the towns of that postcode from the official register come first.
+    const postcode = /^(\d{3,5})(?:\s+(.*))?$/u.exec(query.q);
+    const [suggestions, towns] = await Promise.all([
+      searchAddresses(prisma, query.q, query.limit),
+      postcode && register ? register.postcodeTowns(postcode[1]!, postcode[2] ?? '').catch(() => null) : Promise.resolve(null)
+    ]);
+    return { suggestions, towns: (towns ?? []).slice(0, 8) satisfies PostcodeTown[] };
   });
 
   // Only a counter for ranking the most used addresses first: no operational data changes, like a view.

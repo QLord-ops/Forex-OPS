@@ -76,7 +76,7 @@ describe('draft route scenario', () => {
   });
   it('builds an independent A to B route without reading or changing the selected vehicle', async () => {
     const { service, findUniqueOrThrow, getPosition, routing, route } = fixture();
-    const result = await service.calculate({ vehicleId: 'ignored', originAddress: 'Berlin', stops: [{ address: 'Hamburg' }] }, now);
+    const result = await service.calculate({ originAddress: 'Berlin', stops: [{ address: 'Hamburg' }] }, now);
     expect(findUniqueOrThrow).not.toHaveBeenCalled();
     expect(getPosition).not.toHaveBeenCalled();
     expect(routing.geocode.mock.calls).toEqual([['Berlin'], ['Hamburg']]);
@@ -88,6 +88,27 @@ describe('draft route scenario', () => {
     expect(result.geometry).toEqual([[13, 52], [13, 52]]);
     expect(result.downstreamQueueImpact).toEqual([]);
     expect(result.finishToday).toBe('UNKNOWN');
+  });
+  // Owner, 11.12.2026: «при просчёте маршрута можно указывать любую стартовую точку, не только машины».
+  it('starts a free route at a picked address-book place without geocoding it', async () => {
+    const { service, routing, route } = fixture();
+    await service.calculate({ originAddress: 'Schnellecke, Büttenstraße 4, 08058 Zwickau', originCoords: { latitude: 50.7, longitude: 12.5 }, stops: [{ address: 'Hamburg' }] }, now);
+    expect(routing.geocode.mock.calls).toEqual([['Hamburg']]);
+    expect(route.mock.calls[0][0]).toEqual({ latitude: 50.7, longitude: 12.5 });
+  });
+  it('starts a truck at another place: its hours, the named start instead of its GPS', async () => {
+    const active = { id: 'a', status: 'ACTIVE', planVersion: 1, stops: [stop('as', 1)], legs: [] };
+    const { service, route, getPosition } = fixture({ tours: [active], position: false, drivingSeconds: 9 * 3600 });
+    const result = await service.calculate({ vehicleId: 'v1', originAddress: '37120 Bovenden', originCoords: { latitude: 51.59, longitude: 9.92 }, startMode: 'AFTER_CURRENT_TOUR', stops: [visit] }, now);
+    expect(getPosition).toHaveBeenCalled();
+    expect(route.mock.calls[0][0]).toEqual({ latitude: 51.59, longitude: 9.92 });
+    expect(result).toMatchObject({ vehicleId: 'v1', vehicleNumber: '125', originAddress: '37120 Bovenden', startMode: 'NOW' });
+    // Its own hours still count: nine hours already driven today means the daily rest first.
+    expect(result.requiresDailyRest).toBe(true);
+    expect(result.stops[0].earliestArrival).not.toBeNull();
+    expect(result.warnings).toContain('Старт с адреса «37120 Bovenden», а не с позиции машины; часы водителя — как сейчас.');
+    expect(result.warnings).not.toContain('Неизвестна начальная позиция машины. Время прибытия не определено.');
+    expect(result.legs[0]?.from).toBe('37120 Bovenden');
   });
   it('respects known repair availability but marks the prediction conditional', async () => {
     const result = await fixture({ issues: [{ expectedResolvedAt: new Date('2026-10-16T12:00:00Z') }] }).service.calculate({ vehicleId: 'v1', stops: [visit] }, now);
