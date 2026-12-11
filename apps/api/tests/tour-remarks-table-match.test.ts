@@ -121,6 +121,23 @@ describe("times and notes between «//» are never a place", () => {
   });
 });
 
+// Owner, 11.12.2026, tour 20571464: «откуда-то взялся Zwickau» — CO51101 is the Sendungsnummer «CO51101-0040418203», not a trailer.
+describe("a code after the place is its Sendungsnummer, never a trailer swap", () => {
+  it("«Rud. GM CO51101 für LKY Neukirchen»: load at Rudolph in Großmehring, no trailer yard", async () => {
+    const draft = await read("Rud. GM CO51101 für LKY Neukirchen", [
+      { company: "Rudolph General Solutions GmbH", address: "Gutenbergstr. 5, D 85098 Großmehring", city: "Großmehring", type: "LOAD" },
+      { company: "LKY Wartungs- und Industrie-Service GmbH", address: "Adorfer Hauptstraße 16, D 09221 Neukirchen/Erzgebirge", city: "Neukirchen/Erzgebirge" }
+    ]);
+    expect(draft.stops.map((stop) => [stop.type, stop.company, stop.address])).toEqual([
+      ["LOAD", "Rudolph General Solutions GmbH", "Gutenbergstr. 5, D 85098 Großmehring"],
+      ["UNLOAD", "LKY Wartungs- und Industrie-Service GmbH", "Adorfer Hauptstraße 16, D 09221 Neukirchen/Erzgebirge"]
+    ]);
+    expect(JSON.stringify(draft)).not.toContain("Trailer Yard");
+    expect(JSON.stringify(draft)).not.toContain("Zwickau");
+    expect(splitTourRemarkParts("Rud. GM CO51101")).toEqual([{ label: "Rud. GM", references: ["CO51101"], cargo: null }]);
+  });
+});
+
 const DAIMLER = { company: "Daimler Buses GmbH", address: "Otto-Renner-Str. 40, D 89231 Neu-Ulm", city: "Neu-Ulm" };
 const PESTER = { company: "Pester Pac", address: "Haupstrasse 50, D 87787 Wolfertschwenden", city: "Wolfertschwenden" };
 const codes = (draft: { warnings: Array<{ code: string }> }) => draft.warnings.map((warning) => warning.code);

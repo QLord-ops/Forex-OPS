@@ -88,7 +88,7 @@ const ROUTE_SOURCE_RULE =
 const ROUTE_DETAILS_RULE =
   "Every unloading location named in Tourbemerkung is its own UNLOAD stop with the receiver's printed postal address (Empfänger, Entladestelle, direct-delivery receiver); never put that address only into the instructions of a loading stop. " +
   "Abbreviations: 'MB' is Mercedes-Benz, so 'MB Düsseldorf' is the Mercedes-Benz AG plant (Werk) in Düsseldorf printed as Absender or Abladestelle; 'VW' is Volkswagen. Codes written next to a place ('MB Düsseldorf 477339 070A & 070D': the Sendungsnummer suffix 477339, the Abladestelle or Entladezone codes 070A and 070D) are registration references of that stop: put them into its referenceNumbers, never into company, address or city, and never make a stop out of a code alone. 'LG' or 'Leergut' (empties) and 'VG' or 'Vollgut' describe the cargo, never a place: mention them in the stop instructions. Anything with digits written after a town is never the town, the company or the address: a code ('Borken D81', 'Hannover H02') is the gate or Abladestelle and goes into referenceNumbers, a date and hours ('Espelkamp 04.12. 8-11 Uhr') are the delivery window of that stop. The stop is the table row of that town: copy its company and complete printed address from the row. 'Avis' (also 'Avis-Nr.') introduces the delivery notice numbers of the place before it: '_MAN München Avis 643374+64593' is one LOAD at MAN in München with references 643374 and 64593 — 'Avis' is never a city, and a number alone after '+' is a reference of the place before it, never a stop. " +
-  "Trailer swap: letters directly followed by digits ('M1492', 'AB3222') is a trailer number, and 'TY', 'Traileryard', 'Trailer Yard' or 'vorladen' name the trailer yard where the driver swaps the trailer. 'M1492 für VW Hannover' means 1) LOAD at the trailer yard: take the table row of the Traileryard (for example the Absender 'Traileryard Zwickau, Büttenstraße 4, D 08058 Zwickau'), or the address printed under Abteilung when no such row exists, with the instruction 'Смена прицепа в Trailer Yard: взять M1492'; 2) UNLOAD at VW Hannover. A trailer number is never a company, an address or a city, and is never geocoded. " +
+  "Trailer swap: letters directly followed by digits ('M1492', 'AB3222') is a trailer number, and 'TY', 'Traileryard', 'Trailer Yard' or 'vorladen' name the trailer yard where the driver swaps the trailer. 'M1492 für VW Hannover' means 1) LOAD at the trailer yard: take the table row of the Traileryard (for example the Absender 'Traileryard Zwickau, Büttenstraße 4, D 08058 Zwickau'), or the address printed under Abteilung when no such row exists, with the instruction 'Смена прицепа в Trailer Yard: взять M1492'; 2) UNLOAD at VW Hannover. A trailer number is never a company, an address or a city, and is never geocoded. A trailer number stands alone on its side of the route; letters and digits written after a place ('Rud. GM CO51101 für LKY Neukirchen') are the start of that place's Sendungsnummer ('CO51101-0040418203'), a reference, never a trailer swap: there the stop is the printed row of that company ('Rud.' is Rudolph, 'GM' Großmehring). " +
   "Parts of Tourbemerkung between '//' that hold only times or notes ('bis 15 Uhr', '7-14 Uhr/ nst/ Sendung- Nr. 449604/ 13,6 ldm', 'Plane', 'kein Tausch') are never a stop: a time before the route is the Termin of the first loading, a time after it the Termin of the last unloading (put it into the window or the exact time of that stop), and 'ldm', 'Plane', 'Sendung-Nr.' are details. 'Palettentausch' (pallet exchange) and 'kein Tausch' are instructions of the stop, never a company or a city: 'Heilbronn für Wustermark mit Palettentausch' unloads in Wustermark with a pallet exchange. All warnings must be written in Russian.";
 // A Zwickau Auftrag prints no street under Abteilung; the model once borrowed the carrier's own (Mühlenweg 78, Bovenden).
 const DEPARTMENT_ADDRESS_RULE =
@@ -1224,7 +1224,8 @@ function tourRemarkLabelParts(member: string, learned: LearnedImportRules): Tour
     // «Avis 643374», «Avis-Nr. 643374»: the word and its «Nr» go, the numbers stay as references.
     if (REFERENCE_MARKERS.has(key.replace(/\s+/g, "")) || (marker && /^nr$/u.test(key))) { marker = true; continue; }
     marker = false;
-    if (TRAILER_NUMBER.test(word)) { trailer = trailer ?? word; yard = true; continue; }
+    // «Rud. GM CO51101 für …»: letters and digits after a place are its Sendungsnummer, a trailer number stands alone (11.12.2026).
+    if (TRAILER_NUMBER.test(word) && words.length === 0) { trailer = trailer ?? word; yard = true; continue; }
     if (TRAILER_YARD_WORDS.has(key)) { yard = true; continue; }
     // «Espelkamp 04.12. 8-11 Uhr»: the day and the hours are when the place expects the truck, never its name.
     if (index > 0) {
@@ -1378,7 +1379,7 @@ function reconcileStopsWithTourRemarks(
       });
       return { ...placeholderStop({ ...routeStop, label: "Abteilung" }, sequence + 1, department.sourcePage ?? tourRemarksSourcePage), provenance: "PLACEHOLDER" as const };
     }
-    const companyTokens = tourRemarkCompanyTokens(routeStop);
+    const companyTokens = rowCompanyTokens(routeStop);
     // A misspelt town ("Wolfertschwerden") is forgiven only when no free row prints the town as written.
     const spelling = !candidates.some((candidate, index) => !used.has(index) && townMatch(routeStop, candidate, false));
     const written = routeStop;
@@ -1549,7 +1550,7 @@ function decodeRouteCity(routeStop: TourRemarkStop, candidates: ParsedStop[], us
   if (routeStop.addressSource !== "TOUR_REMARKS" || !looksLikeCityCode(code) || routeStop.label.trim().split(/\s+/).length < 2) return null;
   const key = normalizeRouteText(code);
   if (key in learned.aliases || key in learned.ignoreLabels) return null;
-  const companyTokens = tourRemarkCompanyTokens(routeStop);
+  const companyTokens = rowCompanyTokens(routeStop);
   const rows = candidates.filter((candidate, index) => !used.has(index) && (!companyTokens.length || mentionsCompany(candidate, companyTokens, learned)));
   const decoding = decodeCityCode(code, rows.map((row) => cleanCity(row.city) ?? inferCityFromAddress(row.address)), learned.cityCodes);
   if (!decoding) return null;
@@ -1582,9 +1583,18 @@ export function tourRemarkCompanyTokens(routeStop: TourRemarkStop): string[] {
   return normalizeRouteText(routeStop.label).split(" ").filter((token) => token.length >= 2 && !city.includes(token) && !COMPANY_STOPWORDS.has(token));
 }
 
+/** The company words of the stop for finding its row: «Rud.» is written short and keeps its dot to say so. */
+function rowCompanyTokens(routeStop: TourRemarkStop): string[] {
+  const tokens = tourRemarkCompanyTokens(routeStop);
+  const short = new Set(routeStop.label.split(/\s+/u).filter((word) => /^\p{L}{2,}\.$/u.test(word)).map((word) => normalizeRouteText(word)));
+  return tokens.map((token) => (short.has(token) ? `${token}.` : token));
+}
+
 function mentionsCompany(stop: ParsedStop, tokens: string[], learned: LearnedImportRules = BUILT_IN_IMPORT_RULES): boolean {
   const text = ` ${normalizeRouteText([stop.company, stop.address, stop.sourceExcerpt].filter(Boolean).join(" "))} `;
   return tokens.some((token) =>
+    // «Rud. GM» names Rudolph General Solutions in Großmehring (11.12.2026): the short word starts a word of the company.
+    (token.endsWith(".") && text.includes(` ${token.slice(0, -1)}`)) ||
     text.includes(` ${token} `) || (token.length >= 5 && text.includes(token)) || aliasKeys(token, learned).some((alias) => text.includes(alias)));
 }
 
@@ -1630,7 +1640,7 @@ function townMatch(routeStop: TourRemarkStop, stop: ParsedStop, spelling: boolea
 
 /** Another stop of the Tourbemerkung names this row by its company and town: the row is its own. */
 function namesRow(routeStop: TourRemarkStop, stop: ParsedStop, learned: LearnedImportRules): boolean {
-  const tokens = tourRemarkCompanyTokens(routeStop);
+  const tokens = rowCompanyTokens(routeStop);
   return tokens.length > 0 && Boolean(townMatch(routeStop, stop, true)) && mentionsCompany(stop, tokens, learned);
 }
 
