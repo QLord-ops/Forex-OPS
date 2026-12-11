@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { importPdfPreview, sameTownSpelling, splitTourRemarkParts } from "../src/services/pdf-order-import.js";
 
-type Row = { company: string; address: string; city: string; type?: "LOAD" | "UNLOAD" };
+type Row = { company: string; address: string; city: string; type?: "LOAD" | "UNLOAD"; date?: string; instructions?: string };
 const row = (item: Row, index: number) => ({ sequence: index + 1, type: item.type ?? "UNLOAD", company: item.company, address: item.address, city: item.city,
-  appointmentLocal: null, referenceNumbers: [], sourcePage: 1, confidence: 0.9 });
+  appointmentLocal: null, ...(item.date ? { appointmentDateLocal: item.date } : {}), ...(item.instructions ? { instructions: item.instructions } : {}),
+  referenceNumbers: [], sourcePage: 1, confidence: 0.9 });
 
 async function read(tourRemarks: string, rows: Row[]) {
   const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ output_text: JSON.stringify({
@@ -79,6 +80,61 @@ describe("digits written next to a town are never the town", () => {
     expect(splitTourRemarkParts("87 Wolfertschwenden")).toEqual([{ label: "Wolfertschwenden", references: [], cargo: null, postalPrefix: "87" }]);
     expect(splitTourRemarkParts("Frankfurt am Main")).toEqual([{ label: "Frankfurt am Main", references: [], cargo: null }]);
     expect(splitTourRemarkParts("MB Sindelfingen 131 LG")).toEqual([{ label: "MB Sindelfingen", references: ["131"], cargo: "Leergut" }]);
+  });
+});
+
+// Owner, 11.12.2026: «palettentausch означает замена палет, если стоит время, его нужно вписывать как термин, а не как место».
+describe("times and notes between «//» are never a place", () => {
+  const LINAMAR = { company: "Linamar Casting Solutions Leipzig GmbH", address: "Georg-Fischer-Str. 2, D 04249 Leipzig", city: "Leipzig", type: "LOAD" as const, date: "2026-12-11" };
+  const MAN = { company: "MAN Truck & Bus AG", address: "Dachauer Straße 667, D 80995 München", city: "München", date: "2026-12-14" };
+  const DM = { company: "dm-drogerie markt GmbH + Co. KG", address: "Hafenstraße 1, D 14641 Wustermark", city: "Wustermark", type: "LOAD" as const, date: "2026-12-11" };
+  const SCHULZE = { company: "Schulze Logistik Berlin GmbH", address: "Duisburger Strasse 1 - 3, D 14641 Wustermark", city: "Wustermark", date: "2026-12-14" };
+
+  it("tour 20571026 «bis 15 Uhr //Linamar Leipzig für MAN München // 7-14 Uhr/ …»: the times are the Termin of the loading and the unloading", async () => {
+    const draft = await read("bis 15 Uhr //Linamar Leipzig für MAN München // 7-14 Uhr/ nst/ Sendung- Nr. 449604/ 13,6 ldm//Plane//kein Tausch //", [LINAMAR, MAN]);
+    expect(draft.stops.map((stop) => [stop.type, stop.company, stop.address])).toEqual([
+      ["LOAD", "Linamar Casting Solutions Leipzig GmbH", "Georg-Fischer-Str. 2, D 04249 Leipzig"],
+      ["UNLOAD", "MAN Truck & Bus AG", "Dachauer Straße 667, D 80995 München"]
+    ]);
+    expect(draft.stops[0]).toMatchObject({ appointmentWindowStartLocal: "2026-12-11T06:00", appointmentWindowEndLocal: "2026-12-11T15:00" });
+    expect(draft.stops[1]).toMatchObject({ appointmentWindowStartLocal: "2026-12-14T07:00", appointmentWindowEndLocal: "2026-12-14T14:00" });
+    expect(draft.stops[1]!.instructions).toContain("kein Tausch (без обмена паллет)");
+    const fields = draft.stops.flatMap((stop) => [stop.company, stop.address, stop.city]);
+    expect(fields).not.toContain("bis");
+    expect(fields).not.toContain("ldm");
+  });
+
+  it("tour 20571349 «Heilbronn für Wustermark mit Palettentausch»: the unloading is in Wustermark, the pallet exchange is its note", async () => {
+    const draft = await read("Heilbronn für Wustermark mit Palettentausch", [DM, SCHULZE]);
+    const unload = draft.stops.find((stop) => stop.type === "UNLOAD")!;
+    expect(unload).toMatchObject({ city: "Wustermark", address: expect.stringContaining("14641 Wustermark") });
+    expect(unload.instructions).toContain("mit Palettentausch (обмен паллет)");
+    expect(JSON.stringify(draft.stops.map((stop) => [stop.company, stop.address, stop.city]))).not.toContain("Palettentausch");
+    expect(draft.stops[0]).toMatchObject({ type: "LOAD", city: "Heilbronn" });
+  });
+
+  it("reads the parts of the Tourbemerkung", () => {
+    expect(splitTourRemarkParts("Wustermark mit Palettentausch")).toEqual([{ label: "Wustermark", references: [], cargo: null, note: "mit Palettentausch (обмен паллет)" }]);
+    expect(splitTourRemarkParts("MAN München bis 15 Uhr")).toEqual([{ label: "MAN München", references: [], cargo: null, schedule: { to: "15:00" } }]);
+    // «13,6 ldm»: a comma between digits is a decimal, never two stops.
+    expect(splitTourRemarkParts("Leipzig, 13,6 ldm").map((part) => part.label)).toEqual(["Leipzig", "13,6 ldm"]);
+  });
+});
+
+// Owner, 11.12.2026, tour 20571464: «откуда-то взялся Zwickau» — CO51101 is the Sendungsnummer «CO51101-0040418203», not a trailer.
+describe("a code after the place is its Sendungsnummer, never a trailer swap", () => {
+  it("«Rud. GM CO51101 für LKY Neukirchen»: load at Rudolph in Großmehring, no trailer yard", async () => {
+    const draft = await read("Rud. GM CO51101 für LKY Neukirchen", [
+      { company: "Rudolph General Solutions GmbH", address: "Gutenbergstr. 5, D 85098 Großmehring", city: "Großmehring", type: "LOAD" },
+      { company: "LKY Wartungs- und Industrie-Service GmbH", address: "Adorfer Hauptstraße 16, D 09221 Neukirchen/Erzgebirge", city: "Neukirchen/Erzgebirge" }
+    ]);
+    expect(draft.stops.map((stop) => [stop.type, stop.company, stop.address])).toEqual([
+      ["LOAD", "Rudolph General Solutions GmbH", "Gutenbergstr. 5, D 85098 Großmehring"],
+      ["UNLOAD", "LKY Wartungs- und Industrie-Service GmbH", "Adorfer Hauptstraße 16, D 09221 Neukirchen/Erzgebirge"]
+    ]);
+    expect(JSON.stringify(draft)).not.toContain("Trailer Yard");
+    expect(JSON.stringify(draft)).not.toContain("Zwickau");
+    expect(splitTourRemarkParts("Rud. GM CO51101")).toEqual([{ label: "Rud. GM", references: ["CO51101"], cargo: null }]);
   });
 });
 
