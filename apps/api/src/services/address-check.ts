@@ -13,6 +13,8 @@ export interface PlaceSearch {
   findAddress?(query: string): Promise<(GeocodeResult & { postalCode?: string; exact?: boolean }) | null>;
   /** The address asked field by field (street, house number, postcode, town): no guessing which word is the town. */
   findStructured?(parts: StructuredAddress): Promise<(GeocodeResult & { postalCode?: string; exact?: boolean }) | null>;
+  /** Any place a dispatcher types for a route preview — a town, a postcode, a street; null when nothing or off. */
+  findPlace?(query: string): Promise<(GeocodeResult & { postalCode?: string }) | null>;
 }
 
 export type StructuredAddress = { street: string; houseNumber?: string | null; postalCode?: string | null; city?: string | null };
@@ -175,6 +177,20 @@ export class TomTomPlaceSearch implements PlaceSearch {
     return request;
   }
 
+  async findPlace(query: string) {
+    const text = query.trim();
+    if (!text || !this.enabled || !this.apiKey) return null;
+    const key = `place|${normalize(text)}`;
+    let request = this.cache.get(key);
+    if (!request) {
+      if (!this.spend()) return null;
+      request = this.place(text).catch(() => null);
+      if (this.cache.size > 1_000) this.cache.delete(this.cache.keys().next().value as string);
+      this.cache.set(key, request);
+    }
+    return request;
+  }
+
   async findStructured(parts: StructuredAddress) {
     if (!parts.street.trim() || !this.enabled || !this.apiKey) return null;
     const fields = { streetName: parts.street.trim(), streetNumber: parts.houseNumber?.trim() ?? "", postalCode: parts.postalCode?.trim() ?? "", municipality: parts.city?.trim() ?? "" };
@@ -203,6 +219,16 @@ export class TomTomPlaceSearch implements PlaceSearch {
     for (const [k, v] of Object.entries({ key: this.apiKey!, countrySet: "DE", language: "de-DE", limit: "1" })) url.searchParams.set(k, v);
     const data = await fetchJson<{ results?: TomTomResult[] }>(this.fetchImpl, url);
     return streetLevelHit(data.results?.[0], query, "tomtom-geocode");
+  }
+
+  private async place(query: string) {
+    const base = this.config.baseUrl ?? process.env.TOMTOM_ROUTING_BASE_URL ?? "https://api.tomtom.com/";
+    const url = new URL(`search/2/geocode/${encodeURIComponent(query)}.json`, base.endsWith("/") ? base : `${base}/`);
+    for (const [k, v] of Object.entries({ key: this.apiKey!, countrySet: "DE", language: "de-DE", limit: "1" })) url.searchParams.set(k, v);
+    const hit = (await fetchJson<{ results?: TomTomResult[] }>(this.fetchImpl, url)).results?.[0];
+    if (!hit?.position) return null;
+    return { label: hit.address?.freeformAddress ?? query, latitude: hit.position.lat, longitude: hit.position.lon, provider: "tomtom-geocode",
+      city: hit.address?.municipality, postalCode: hit.address?.postalCode };
   }
 
   private spend(): boolean {

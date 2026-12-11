@@ -110,6 +110,33 @@ describe('draft route scenario', () => {
     expect(result.warnings).not.toContain('Неизвестна начальная позиция машины. Время прибытия не определено.');
     expect(result.legs[0]?.from).toBe('37120 Bovenden');
   });
+  // Owner, 11.12.2026: «79787 Lauchringen → 78244 Gottmadingen → 04349 Leipzig» gave «Не удалось рассчитать сценарий»:
+  // the free geocoder stalled and its 502 was swallowed by the hosting proxy.
+  describe('typed points are found by TomTom first, the free geocoder only after it', () => {
+    const lauchringen = { latitude: 47.63, longitude: 8.31, label: '79787 Lauchringen', provider: 'tomtom-geocode', postalCode: '79787' };
+    it('asks TomTom and never waits for the free geocoder when TomTom knows the place', async () => {
+      const { routing } = fixture();
+      const findPlace = vi.fn(async (query: string) => query.startsWith('78244') ? { ...lauchringen, latitude: 47.73, longitude: 8.79, postalCode: '78244' } : lauchringen);
+      const service = new RouteScenarioService({} as PrismaClient, routing, vi.fn(), vi.fn(), { findPlace });
+      const result = await service.calculate({ originAddress: '79787 Lauchringen', stops: [{ address: '78244 Gottmadingen' }] }, now);
+      expect(findPlace.mock.calls).toEqual([['79787 Lauchringen'], ['78244 Gottmadingen']]);
+      expect(routing.geocode).not.toHaveBeenCalled();
+      expect(result.geometry[0]).toEqual([8.31, 47.63]);
+    });
+    it('a TomTom answer in another postal region goes to the free geocoder instead', async () => {
+      const { routing } = fixture();
+      const service = new RouteScenarioService({} as PrismaClient, routing, vi.fn(), vi.fn(), { findPlace: vi.fn().mockResolvedValue({ ...lauchringen, postalCode: '32469' }) });
+      await service.calculate({ originAddress: '15370 Petershagen', stops: [{ address: 'Hamburg', coords }] }, now);
+      expect(routing.geocode.mock.calls).toEqual([['15370 Petershagen']]);
+    });
+    it('both silent: a 422 that names the point, never a bare 502', async () => {
+      const { routing } = fixture();
+      routing.geocode.mockRejectedValue(new RoutingError('Сервис адресов временно недоступен.', 502));
+      const service = new RouteScenarioService({} as PrismaClient, routing, vi.fn(), vi.fn(), { findPlace: vi.fn().mockResolvedValue(null) });
+      const failure = await service.calculate({ originAddress: '79787 Lauchringen', stops: [{ address: 'Hamburg', coords }] }, now).catch((error: RoutingError) => error);
+      expect(failure).toMatchObject({ statusCode: 422, message: 'Адрес старта не найден: «79787 Lauchringen» — сервис адресов сейчас не отвечает. Выберите адрес из подсказок или повторите через минуту.' });
+    });
+  });
   it('respects known repair availability but marks the prediction conditional', async () => {
     const result = await fixture({ issues: [{ expectedResolvedAt: new Date('2026-10-16T12:00:00Z') }] }).service.calculate({ vehicleId: 'v1', stops: [visit] }, now);
     expect(result.startRange.earliest).toBe('2026-10-16T12:00:00.000Z');

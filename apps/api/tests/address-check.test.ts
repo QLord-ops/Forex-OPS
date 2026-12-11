@@ -24,6 +24,18 @@ describe("address parts", () => {
 });
 
 // Owner, 11.12.2026: «если диспетчер вводит почтовый индекс, ему должно выдавать адреса городов с этим индексом».
+describe("TomTom place for a route point", () => {
+  it("takes a town or a postcode area too, unlike the street search, and asks once per text", async () => {
+    const fetchImpl = vi.fn(async () => reply({ results: [{ type: "Geography", position: { lat: 47.63, lon: 8.31 }, address: { freeformAddress: "79787 Lauchringen", municipality: "Lauchringen", postalCode: "79787" } }] })) as unknown as typeof fetch;
+    const search = new TomTomPlaceSearch(fetchImpl, { apiKey: "k", enabled: true, baseUrl: "https://tt.test/", dailyCap: 5 });
+    expect(await search.findPlace("79787 Lauchringen")).toMatchObject({ latitude: 47.63, longitude: 8.31, postalCode: "79787", provider: "tomtom-geocode" });
+    expect(await search.findAddress("79787 Lauchringen")).toBeNull();
+    await search.findPlace("79787  lauchringen");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await new TomTomPlaceSearch(fetchImpl, { apiKey: "k", enabled: false }).findPlace("Leipzig")).toBeNull();
+  });
+});
+
 describe("towns of a postcode", () => {
   const asked: string[] = [];
   const rows = [
