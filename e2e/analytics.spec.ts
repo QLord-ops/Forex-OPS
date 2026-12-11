@@ -51,6 +51,46 @@ test('аналитика: «Трейлеры» — календарь загру
   expect((await download).suggestedFilename()).toBe('Трейлеры 2026-11-24 – 2026-11-30.xlsx')
 })
 
+// Owner, 11.12.2026: every other trailer too, each with the exact time it was last used.
+const allTrailers = {
+  from: '2026-12-08', to: '2026-12-10',
+  trailers: [
+    { ...trailers.trailers[0], usedDays: ['2026-12-08'], own: true,
+      lastUse: { at: '2026-12-10T12:00:00.000Z', active: true, vehicleId: 'v1', vehicleNumber: '187', orderNumber: '20570099', tourId: 't9', place: 'Kassel' } },
+    { trailer: 'Z-S3153', own: false, tours: 2, days: 2, firstAt: '2026-12-08T06:00:00.000Z', lastAt: '2026-12-09T15:47:00.000Z', km: 812, usedDays: ['2026-12-08', '2026-12-09'],
+      vehicles: [{ vehicleId: 'v3', vehicleNumber: '12', tours: 2 }], orders: ['20570001', '20570040'], currentVehicle: null,
+      lastUse: { at: '2026-12-09T15:47:00.000Z', active: false, vehicleId: 'v3', vehicleNumber: '12', orderNumber: '20570040', tourId: 't4', place: 'Espelkamp' } }
+  ],
+  idle: [{ trailer: 'HM-TR 77', own: false, lastAt: '2026-11-02T12:58:00.000Z', lastVehicleNumber: '12', idleDays: 37,
+    lastUse: { at: '2026-11-02T12:58:00.000Z', active: false, vehicleId: 'v3', vehicleNumber: '12', orderNumber: 'OLD-1', tourId: 't1', place: 'Hameln' } }],
+  other: { total: 1, withoutTrailer: 1, otherTrailer: 0 }
+}
+
+test('аналитика: «Трейлеры» — другие прицепы и точное время последнего использования', async ({ page }) => {
+  await mock(page, (path) => path === '/analytics/trailers' ? allTrailers : undefined)
+  await page.goto('/analytics?tab=trailers&from=2026-12-08&to=2026-12-10')
+  const own = page.getByRole('row', { name: /GÖ-FX 12/ })
+  await expect(own).toContainText('сейчас в туре')
+  await expect(own).toContainText('LKW 187 · Auftrag 20570099 · Kassel')
+  await expect(page.getByRole('row', { name: /Z-S3153/ })).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Другие/ }).click()
+  await expect(page).toHaveURL(/trailers=other/)
+  const other = page.getByRole('row', { name: /Z-S3153/ })
+  await expect(other).toContainText('09.12.2026 16:47')
+  await expect(other).toContainText('LKW 12 · Auftrag 20570040 · Espelkamp')
+  await expect(page.getByRole('row', { name: /GÖ-FX 12/ })).toHaveCount(0)
+  await expect(page.getByText('02.11.2026 13:58')).toBeVisible()
+  await expect(page.getByText('LKW 12 · Auftrag OLD-1 · Hameln')).toBeVisible()
+
+  await page.getByRole('button', { name: /^Все/ }).click()
+  await expect(page.getByRole('row', { name: /GÖ-FX 12|Z-S3153/ })).toHaveCount(2)
+
+  await page.setViewportSize({ width: 360, height: 800 })
+  await expect(page.getByRole('button', { name: /^Другие/ })).toBeVisible()
+  expect(await sideways(page)).toEqual([])
+})
+
 const distance = {
   from: '2026-11-29', to: '2026-11-30', days: ['2026-11-29', '2026-11-30'],
   vehicles: [

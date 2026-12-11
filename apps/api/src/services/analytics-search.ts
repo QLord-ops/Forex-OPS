@@ -3,7 +3,7 @@ import { daysTouched, type Period } from './analytics-period.js';
 import { terminVerdict } from './operations.js';
 import { STOP_KINDS, type StopKind } from './stop-journal.js';
 import { legKms, parsePoints, tourSpan } from './tour-distance.js';
-import { gofxTrailerOf } from './trailer-plates.js';
+import { gofxTrailerOf, trailerOf, yardTrailerOf } from './trailer-plates.js';
 
 /** Letters and digits only, Ö as O: "GÖ-FX 503", "goe fx503" and "gofx503" are the same key. */
 export function searchKey(value: string | null | undefined): string {
@@ -11,6 +11,7 @@ export function searchKey(value: string | null | undefined): string {
 }
 
 const DRIVEN = ['ACTIVE', 'COMPLETED'];
+const YARD_NOTE = 'Trailer Yard: взять';
 const ROUTINE: StopKind[] = ['AT_STOP', 'BREAK', 'DAILY_REST'];
 const BERLIN = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const when = (at: Date) => BERLIN.format(at).replace(',', '');
@@ -36,18 +37,19 @@ function worstLate(stops: TerminStop[]): number | null {
 
 export type SearchResult = { type: 'vehicle' | 'tour' | 'trailer'; id: string; label: string; detail: string; vehicleNumber: string | null };
 
-/** Trucks, Auftrag numbers and our GÖ-FX trailers that match what the dispatcher typed (owner, 30.11.2026). */
-export async function searchAnalytics(db: Pick<PrismaClient, 'vehicle' | 'tour'>, query: string, limit = 12): Promise<SearchResult[]> {
+/** Trucks, Auftrag numbers and trailers (ours GÖ-FX and any other written in a tour) that match what the dispatcher typed (owner, 30.11.2026). */
+export async function searchAnalytics(db: Pick<PrismaClient, 'vehicle' | 'tour' | 'stop'>, query: string, limit = 12): Promise<SearchResult[]> {
   const key = searchKey(query);
   const raw = query.trim();
   if (!key) return [];
-  const [vehicles, tours, plates] = await Promise.all([
+  const [vehicles, tours, plates, yards] = await Promise.all([
     db.vehicle.findMany({ select: { id: true, vehicleNumber: true, licensePlate: true, assignedDispatcher: { select: { displayName: true } } } }),
     raw.length >= 3 ? db.tour.findMany({
       where: { orderNumber: { contains: raw }, status: { in: [...DRIVEN, 'QUEUED'] } }, orderBy: { createdAt: 'desc' }, take: 8,
       select: { id: true, orderNumber: true, status: true, vehicle: { select: { vehicleNumber: true } }, stops: { orderBy: { sequence: 'asc' }, select: { city: true, address: true } } }
     }) : [],
-    db.tour.findMany({ where: { trailerPlate: { not: null }, status: { in: DRIVEN } }, distinct: ['trailerPlate'], select: { trailerPlate: true } })
+    db.tour.findMany({ where: { trailerPlate: { not: null }, status: { in: DRIVEN } }, distinct: ['trailerPlate'], select: { trailerPlate: true } }),
+    db.stop.findMany({ where: { instructions: { contains: YARD_NOTE }, tour: { status: { in: DRIVEN } } }, distinct: ['instructions'], select: { instructions: true } })
   ]);
   const results: Array<SearchResult & { rank: number }> = [];
   for (const vehicle of vehicles) {
@@ -60,11 +62,14 @@ export async function searchAnalytics(db: Pick<PrismaClient, 'vehicle' | 'tour'>
     results.push({ type: 'tour', id: tour.id, label: tour.orderNumber, vehicleNumber: tour.vehicle.vehicleNumber, rank: tour.orderNumber === raw ? 0 : 1,
       detail: `LKW ${tour.vehicle.vehicleNumber} · ${routeOf(tour.stops) || 'без точек'} · ${tour.status === 'ACTIVE' ? 'в пути' : tour.status === 'COMPLETED' ? 'завершён' : 'в очереди'}` });
   }
-  const trailers = new Set(plates.map((row) => gofxTrailerOf(row.trailerPlate)).filter((plate): plate is string => Boolean(plate)));
-  for (const trailer of trailers) {
-    const own = searchKey(trailer);
-    if (!own.includes(key) && !trailer.replace(/\D/g, '').startsWith(key)) continue;
-    results.push({ type: 'trailer', id: trailer, label: trailer, detail: 'трейлер', vehicleNumber: null, rank: own === key ? 0 : 3 });
+  const trailers = new Map<string, { label: string; own: boolean }>();
+  for (const trailer of [...plates.map((row) => trailerOf(row.trailerPlate)), ...yards.map((row) => yardTrailerOf(row.instructions))]) {
+    if (trailer && !trailers.has(trailer.key)) trailers.set(trailer.key, trailer);
+  }
+  for (const trailer of trailers.values()) {
+    const own = searchKey(trailer.label);
+    if (!own.includes(key) && !trailer.label.replace(/\D/g, '').startsWith(key)) continue;
+    results.push({ type: 'trailer', id: trailer.label, label: trailer.label, detail: trailer.own ? 'наш трейлер' : 'прицеп', vehicleNumber: null, rank: own === key ? 0 : 3 });
   }
   return results.sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'de', { numeric: true })).slice(0, limit).map(({ rank: _rank, ...item }) => item);
 }
@@ -73,7 +78,7 @@ type Db = Pick<PrismaClient, 'vehicle' | 'tour' | 'vehicleDayDistance' | 'vehicl
 const tourSelect = {
   id: true, orderNumber: true, status: true, trailerPlate: true, actualStartAt: true, plannedStartAt: true, createdAt: true, completedAt: true,
   vehicle: { select: { id: true, vehicleNumber: true } }, distance: { select: { km: true, final: true } },
-  stops: { orderBy: { sequence: 'asc' as const }, select: { id: true, city: true, address: true, arrivedAt: true, completedAt: true, appointmentAt: true, appointmentWindowStartAt: true, appointmentWindowEndAt: true } }
+  stops: { orderBy: { sequence: 'asc' as const }, select: { id: true, city: true, address: true, instructions: true, arrivedAt: true, completedAt: true, appointmentAt: true, appointmentWindowStartAt: true, appointmentWindowEndAt: true } }
 };
 
 function tourLine(tour: { id: string; orderNumber: string; status: string; trailerPlate: string | null; actualStartAt: Date | null; plannedStartAt: Date | null; createdAt: Date; completedAt: Date | null;
@@ -90,7 +95,7 @@ function tourLine(tour: { id: string; orderNumber: string; status: string; trail
 }
 
 async function toursInPeriod(db: Pick<PrismaClient, 'tour'>, where: Record<string, unknown>, period: Period, now: Date) {
-  const rows = await db.tour.findMany({ where: { ...where, status: { in: DRIVEN }, OR: [{ completedAt: null }, { completedAt: { gte: period.start } }] }, select: tourSelect, orderBy: { createdAt: 'desc' } });
+  const rows = await db.tour.findMany({ where: { AND: [where, { status: { in: DRIVEN }, OR: [{ completedAt: null }, { completedAt: { gte: period.start } }] }] }, select: tourSelect, orderBy: { createdAt: 'desc' } });
   return rows.filter((tour) => {
     const span = tourSpan(tour, tour.stops);
     const start = span?.start ?? tour.actualStartAt ?? tour.plannedStartAt ?? tour.createdAt;
@@ -182,24 +187,26 @@ export async function tourAnalytics(db: Pick<PrismaClient, 'tour' | 'vehicleStop
   };
 }
 
-/** One of our trailers in the period: its tours with their kilometres, the trucks it went with and where it is now. */
+/** One trailer in the period (ours or any other): its tours with their kilometres, the trucks it went with and where it is now. */
 export async function trailerAnalytics(db: Pick<PrismaClient, 'tour' | 'vehicle'>, plate: string, period: Period, now = new Date()) {
-  const trailer = gofxTrailerOf(plate);
-  if (!trailer) return null;
+  const wanted = trailerOf(plate);
+  if (!wanted) return null;
   const [tours, coupled] = await Promise.all([
-    toursInPeriod(db, { trailerPlate: { not: null } }, period, now),
+    toursInPeriod(db, { OR: [{ trailerPlate: { not: null } }, { stops: { some: { instructions: { contains: YARD_NOTE } } } }] }, period, now),
     db.vehicle.findMany({ where: { currentTrailerPlate: { not: null } }, select: { id: true, vehicleNumber: true, currentTrailerPlate: true } })
   ]);
-  const mine = tours.filter((tour) => gofxTrailerOf(tour.trailerPlate) === trailer);
+  const mine = tours.filter((tour) => trailerOf(tour.trailerPlate)?.key === wanted.key || tour.stops.some((stop) => yardTrailerOf(stop.instructions)?.key === wanted.key));
+  const written = mine.flatMap((tour) => [trailerOf(tour.trailerPlate), ...tour.stops.map((stop) => yardTrailerOf(stop.instructions))]).find((item) => item?.key === wanted.key);
+  const trailer = written?.label ?? wanted.label;
   const lines = mine.map((tour) => tourLine(tour, now));
   const days = new Set<string>();
   for (const tour of mine) {
     const span = tourSpan(tour, tour.stops);
     for (const day of daysTouched(span?.start ?? tour.actualStartAt ?? tour.createdAt, tour.completedAt ?? now, period)) days.add(day);
   }
-  const on = coupled.find((vehicle) => gofxTrailerOf(vehicle.currentTrailerPlate) === trailer) ?? null;
+  const on = coupled.find((vehicle) => trailerOf(vehicle.currentTrailerPlate)?.key === wanted.key) ?? null;
   return {
-    from: period.from, to: period.to, trailer, usedDays: [...days].sort(),
+    from: period.from, to: period.to, trailer, own: wanted.own, usedDays: [...days].sort(),
     currentVehicle: on ? { id: on.id, vehicleNumber: on.vehicleNumber } : null,
     vehicles: [...new Map(lines.map((tour) => [tour.vehicleId, { id: tour.vehicleId, vehicleNumber: tour.vehicleNumber, tours: lines.filter((item) => item.vehicleId === tour.vehicleId).length }])).values()],
     totalKm: Math.round(lines.reduce((sum, tour) => sum + (tour.km ?? 0), 0) * 10) / 10,

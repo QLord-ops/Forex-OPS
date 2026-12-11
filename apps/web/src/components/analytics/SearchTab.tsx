@@ -20,7 +20,7 @@ function lateText(minutes: number | null) {
   return minutes > 0 ? { text: `+${durationText(minutes * 60)}`, tone: 'late' } : { text: 'вовремя', tone: 'ok' }
 }
 
-/** One truck, one Auftrag or one GÖ-FX trailer: everything about it over the period (owner, 30.11.2026). */
+/** One truck, one Auftrag or one trailer (any, since 11.12.2026): everything about it over the period (owner, 30.11.2026). */
 export function SearchTab({ period, text, onText, query, results, selected, onSelect }: {
   period: AnalyticsPeriod; text: string; onText: (value: string) => void; query: string; results: SearchResult[]
   selected: { type: SearchType; id: string } | null; onSelect: Select
@@ -50,7 +50,7 @@ export function SearchTab({ period, text, onText, query, results, selected, onSe
           </button>
         </li>)}
       </ul> : null}
-      {!selected && query && !shown.length ? <p className="analytics-empty" role="status">По «{query}» ничего не нашлось. Ищите по номеру машины (187), номеру Auftrag (71125151) или трейлера (GÖ-FX 503).</p> : null}
+      {!selected && query && !shown.length ? <p className="analytics-empty" role="status">По «{query}» ничего не нашлось. Ищите по номеру машины (187), номеру Auftrag (71125151) или прицепа (GÖ-FX 503, Z-S3153).</p> : null}
       {!selected && !query ? <p className="analytics-hint">Введите номер машины, Auftrag или трейлера — откроется вся его статистика за выбранный период: км, туры, стоянки, Termin.</p> : null}
     </section>
     {selected?.type === 'vehicle' ? <VehicleResult id={selected.id} period={period} onSelect={onSelect} /> : null}
@@ -211,7 +211,7 @@ function TrailerResult({ plate, period, onSelect }: { plate: string; period: Ana
   if (!data) return null
   return <section className="analytics" aria-label="Статистика трейлера">
     <div className="analytics-card">
-      <span className="analytics-eyebrow">Трейлер · {periodText(period)}</span>
+      <span className="analytics-eyebrow">{data.own === false ? 'Прицеп' : 'Трейлер GÖ-FX'} · {periodText(period)}</span>
       <h3 className="num" style={{ fontSize: '1.625rem', fontWeight: 700 }}>{data.trailer}</h3>
       <p className="analytics-hint">{data.currentVehicle ? `Сейчас на LKW ${data.currentVehicle.vehicleNumber}` : 'Сейчас свободен'}</p>
     </div>
