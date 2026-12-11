@@ -40,6 +40,9 @@
     },
     "fast-json-stringify": {
       "fast-uri": "4.2.3"
+    },
+    "exceljs": {
+      "unzipper": "0.12.5"
     }
   }
 }
