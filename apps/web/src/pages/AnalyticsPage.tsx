@@ -33,7 +33,7 @@ const SUBTITLE: Record<TabId, string> = {
   summary: 'Парк сейчас, опоздания и история событий',
   distance: 'Км машин по дням, по одометру Webfleet · дни по Берлину',
   stops: 'Стоянки от 15 минут по GPS Webfleet и почему машина стояла',
-  trailers: 'Наши трейлеры GÖ-FX по прицепу в Auftrag и туре',
+  trailers: 'Прицепы по Auftrag и туру: наши GÖ-FX и все другие',
   search: 'Вся статистика одной машины, одного Auftrag или трейлера за период'
 }
 const TYPES: SearchType[] = ['vehicle', 'tour', 'trailer']

@@ -113,7 +113,8 @@ describe('tour kilometres and search on the database', () => {
 
     const trailer = await trailerAnalytics(app, 'GÖ-FX 503', period, at('12:05'));
     expect(trailer).toMatchObject({ trailer: 'GÖ-FX 503', usedDays: ['2026-11-30'], currentVehicle: { vehicleNumber: '187' }, totalKm: 116 });
-    expect(await trailerAnalytics(app, 'Z-S3153', period)).toBeNull();
+    expect(await trailerAnalytics(app, 'Z-S3153', period)).toMatchObject({ trailer: 'Z-S3153', own: false, tours: [] });
+    expect(await trailerAnalytics(app, 'Plane', period)).toBeNull();
   });
 });
 

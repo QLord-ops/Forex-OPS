@@ -3,8 +3,12 @@ import { ApiError, readErrorMessage } from './api'
 
 export interface AnalyticsPeriod { from: string; to: string }
 
+/** The last time a trailer was used: the completion of its tour's last stop, or the tour that runs now. */
+export interface LastUse { at: string; active: boolean; vehicleId: string; vehicleNumber: string; orderNumber: string; tourId: string; place: string | null }
 export interface TrailerUse {
   trailer: string; tours: number; days: number; firstAt: string; lastAt: string
+  /** Ours (GÖ-FX) or any other trailer; absent from older servers, which listed only ours. */
+  own?: boolean; lastUse?: LastUse
   vehicles: Array<{ vehicleId: string; vehicleNumber: string; tours: number }>
   orders: string[]; currentVehicle: { id: string; vehicleNumber: string } | null
   /** Berlin days of the period it was on a tour; absent from older servers. */
@@ -13,7 +17,7 @@ export interface TrailerUse {
 }
 export interface TrailerReport extends AnalyticsPeriod {
   trailers: TrailerUse[]
-  idle: Array<{ trailer: string; lastAt: string; lastVehicleNumber: string; idleDays?: number }>
+  idle: Array<{ trailer: string; lastAt: string; lastVehicleNumber: string; idleDays?: number; own?: boolean; lastUse?: LastUse }>
   other: { total: number; withoutTrailer: number; otherTrailer: number }
 }
 
@@ -73,7 +77,7 @@ export interface TourAnalytics {
   points: TourPoint[]
 }
 export interface TrailerAnalytics extends AnalyticsPeriod {
-  trailer: string; usedDays: string[]; currentVehicle: { id: string; vehicleNumber: string } | null
+  trailer: string; own?: boolean; usedDays: string[]; currentVehicle: { id: string; vehicleNumber: string } | null
   vehicles: Array<{ id: string; vehicleNumber: string; tours: number }>; totalKm: number; tours: TourLine[]
 }
 
