@@ -390,7 +390,7 @@ const restAtStop: RestAtStopService = new RestAtStopService(prisma, webfleetLive
 const dailyDistance = new DailyDistanceService(prisma, (objectUid, objectNo) => webfleetLive.tripsFor(objectUid, objectNo));
 const stopJournal = new StopJournal(prisma, webfleetLive);
 const tourDistance = new TourDistanceService(prisma);
-const scenarioService = new RouteScenarioService(prisma, routingService, currentPosition, driverBudget);
+const scenarioService = new RouteScenarioService(prisma, routingService, currentPosition, driverBudget, placeSearch);
 const driverHours = (vehicleId: string, now: Date) => readDriverHours(prisma, webfleetLive, vehicleId, now);
 const terminService = new TerminService(prisma, routingService, currentPosition, driverHours);
 const briefService = new VehicleBriefService(prisma, etaService, currentPosition, driverHours, async (id, now) => (await webfleetTelemetry.latest(id, now))?.address ?? null);

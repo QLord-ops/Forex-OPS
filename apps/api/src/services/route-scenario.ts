@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import type { Coordinate, CurrentPosition, RouteResult } from '../domain.js';
 import { RoutingError, type RoutingProvider } from './routing.js';
+import type { PlaceSearch } from './address-check.js';
 import type { TrafficRouteResult, TrafficSection, TruckRouteProfile } from './traffic-routing.js';
 import { snapshotVehicleClock } from './tours.js';
 import { applyStopTime, createInitialClockState, forecastDrive, type ClockState, type VehicleClockSegment } from './vehicle-clock.js';
@@ -73,13 +74,22 @@ export type ScenarioStopResult = {
 export class RouteScenarioService {
   constructor(private readonly db: PrismaClient, private readonly routing: RoutingProvider,
     private readonly getPosition: (id: string, now: Date) => Promise<CurrentPosition>,
-    private readonly getDriver: (vehicleId: string, now: Date) => Promise<DriverEtaInput | null> = async () => null) {}
+    private readonly getDriver: (vehicleId: string, now: Date) => Promise<DriverEtaInput | null> = async () => null,
+    private readonly places?: Pick<PlaceSearch, 'findPlace'>) {}
+
+  /**
+   * A typed point of the route: TomTom first, the free geocoder only after it. The free one alone stalled 9 s and the
+   * window showed only «Не удалось рассчитать сценарий» (owner, 11.12.2026).
+   */
+  private locate(address: string, notFound: string): Promise<Coordinate> {
+    return geocodeAddress(this.routing, address, notFound, this.places);
+  }
 
   async calculate(raw: RouteScenarioInput, now = new Date()) {
     const input = routeScenarioInputSchema.parse(raw);
     if (!input.vehicleId) return this.calculateFree(input, now);
     // A truck with its own start (owner, 11.12.2026): its hours, but from the place the dispatcher named, not from its GPS.
-    const ownStart = input.originAddress ? input.originCoords ?? await geocodeAddress(this.routing, input.originAddress, 'Адрес старта не найден') : null;
+    const ownStart = input.originAddress ? input.originCoords ?? await this.locate(input.originAddress, 'Адрес старта не найден') : null;
     const vehicle = await this.db.vehicle.findUniqueOrThrow({ where: { id: input.vehicleId }, include: {
       issues: { where: { kind: 'BREAKDOWN', resolvedAt: null } },
       tours: { where: { status: { in: ['ACTIVE', 'QUEUED'] } }, orderBy: [{ queueIndex: 'asc' }, { createdAt: 'asc' }],
@@ -107,7 +117,7 @@ export class RouteScenarioService {
       warnings.add('Есть незакрытая поломка. Прогноз зависит от окончания ремонта.');
       for (const issue of breakdowns) if (issue.expectedResolvedAt && issue.expectedResolvedAt > availableAt) availableAt = issue.expectedResolvedAt;
     }
-    const stopCoords = await geocodeStops(this.routing, input.stops);
+    const stopCoords = await geocodeStops(this.routing, input.stops, this.places);
     const truck: TruckRouteProfile = { maxSpeedKmh: vehicle.maxSpeedKmh };
     if (vehicle.truckProfile) { try { Object.assign(truck, JSON.parse(vehicle.truckProfile)); } catch { warnings.add('Параметры грузовика недоступны.'); } }
     let early: Cursor = { at: now, clock: snapshot.clockState, engine: driver ? new WebfleetEngine(driver.budget) : new ClockEngine(snapshot.clockState) };
@@ -238,8 +248,8 @@ export class RouteScenarioService {
 
   /** Explicit A → B preview ignores the selected vehicle, its hours and its operational queue. */
   private async calculateFree(input: z.output<typeof routeScenarioInputSchema>, now: Date) {
-    let origin: Coordinate = input.originCoords ?? await geocodeAddress(this.routing, input.originAddress!, 'Адрес старта не найден');
-    const stopCoords = await geocodeStops(this.routing, input.stops);
+    let origin: Coordinate = input.originCoords ?? await this.locate(input.originAddress!, 'Адрес старта не найден');
+    const stopCoords = await geocodeStops(this.routing, input.stops, this.places);
     let early = new Date(Math.max(now.getTime(), input.startAt ? Date.parse(input.startAt) : 0));
     let late = new Date(early);
     const startRange = { earliest: early.toISOString(), latest: late.toISOString() };
@@ -390,17 +400,22 @@ function appendTraffic(target: ScenarioTrafficSegment[], route: object, offset: 
   const sections = (route as Partial<TrafficRouteResult>).trafficSections ?? [];
   for (const section of sections) target.push({ from: offset + section.start, to: offset + section.end, level: section.level, delaySeconds: section.delaySeconds, speedKmh: section.speedKmh });
 }
-async function geocodeAddress(routing: RoutingProvider, address: string, notFound: string): Promise<Coordinate> {
+async function geocodeAddress(routing: RoutingProvider, address: string, notFound: string, places?: Pick<PlaceSearch, 'findPlace'>): Promise<Coordinate> {
+  const printed = address.match(/\b\d{5}\b/)?.[0];
+  const found = await places?.findPlace?.(address).catch(() => null);
+  // An answer in another postal region is a namesake elsewhere: the free geocoder gets its turn.
+  if (found && (!printed || !found.postalCode || found.postalCode.slice(0, 2) === printed.slice(0, 2))) return { latitude: found.latitude, longitude: found.longitude };
   try {
     const result = await routing.geocode(address);
     return { latitude: result.latitude, longitude: result.longitude };
   } catch (error) {
+    // 422, not 5xx: the hosting proxies replace a 502 with their own page and the dispatcher saw no reason at all.
     if (error instanceof RoutingError && error.statusCode < 500) throw new RoutingError(`${notFound}: «${address}». Проверьте адрес.`, 404);
-    throw error;
+    throw new RoutingError(`${notFound}: «${address}» — сервис адресов сейчас не отвечает. Выберите адрес из подсказок или повторите через минуту.`, 422);
   }
 }
-async function geocodeStops(routing: RoutingProvider, stops: Array<{ address: string; coords?: Coordinate }>): Promise<Coordinate[]> {
+async function geocodeStops(routing: RoutingProvider, stops: Array<{ address: string; coords?: Coordinate }>, places?: Pick<PlaceSearch, 'findPlace'>): Promise<Coordinate[]> {
   const result: Coordinate[] = [];
-  for (const stop of stops) result.push(stop.coords ?? await geocodeAddress(routing, stop.address, 'Адрес точки не найден'));
+  for (const stop of stops) result.push(stop.coords ?? await geocodeAddress(routing, stop.address, 'Адрес точки не найден', places));
   return result;
 }
