@@ -23,6 +23,42 @@ describe("address parts", () => {
   });
 });
 
+// Owner, 11.12.2026: «если диспетчер вводит почтовый индекс, ему должно выдавать адреса городов с этим индексом».
+describe("towns of a postcode", () => {
+  const asked: string[] = [];
+  const rows = [
+    { postalCode: "37120", name: "Bovenden", municipality: { name: "Bovenden" }, district: { name: "Göttingen" } },
+    { postalCode: "37120", name: "Bovenden", municipality: { name: "Bovenden" }, district: { name: "Göttingen" } },
+    { postalCode: "37124", name: "Rosdorf", district: { name: "Göttingen" } },
+    { postalCode: "37115", name: "Duderstadt", district: { name: "Göttingen" } }
+  ];
+  const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
+    const code = new URL(String(input)).searchParams.get("postalCode")!;
+    asked.push(code);
+    return reply(rows.filter((row) => (code.startsWith("^") ? row.postalCode.startsWith(code.slice(1)) : row.postalCode === code)));
+  }) as unknown as typeof fetch;
+  const register = new OpenPlzChecker(fetchImpl, "https://plz.test/");
+
+  it("a full postcode gives its town once, with the district", async () => {
+    expect(await register.postcodeTowns("37120")).toEqual([{ postalCode: "37120", city: "Bovenden", district: "Göttingen" }]);
+  });
+  it("the first digits give every town whose postcode starts so, in postcode order", async () => {
+    expect((await register.postcodeTowns("371"))!.map((town) => `${town.postalCode} ${town.city}`)).toEqual(["37115 Duderstadt", "37120 Bovenden", "37124 Rosdorf"]);
+    expect(asked).toContain("^371");
+  });
+  it("a town written after the postcode narrows the list; two digits or letters ask nothing", async () => {
+    expect((await register.postcodeTowns("371", "ros"))!.map((town) => town.city)).toEqual(["Rosdorf"]);
+    const before = asked.length;
+    expect(await register.postcodeTowns("37")).toEqual([]);
+    expect(await register.postcodeTowns("abc")).toEqual([]);
+    expect(asked.length).toBe(before);
+  });
+  it("a register that does not answer gives null, never an error", async () => {
+    const down = new OpenPlzChecker(vi.fn(async () => reply({}, 503)) as unknown as typeof fetch, "https://plz.test/");
+    expect(await down.postcodeTowns("37120")).toBeNull();
+  });
+});
+
 describe("OpenPLZ check", () => {
   const fetchImpl = openPlz({ "38239": ["Salzgitter"], "38440": ["Wolfsburg"] }, { "38239": ["Industriestr. Mitte", "Industriestr. Nord"], "38440": ["Berliner Ring"] });
   const checker = new OpenPlzChecker(fetchImpl, "https://plz.test/");

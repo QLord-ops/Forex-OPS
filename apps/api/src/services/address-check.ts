@@ -17,6 +17,14 @@ export interface PlaceSearch {
 
 export type StructuredAddress = { street: string; houseNumber?: string | null; postalCode?: string | null; city?: string | null };
 
+/** A town of the official register with its postcode: «37120 Bovenden». */
+export type PostcodeTown = { postalCode: string; city: string; district: string | null };
+
+/** The towns of a postcode, or of the first digits of one, for the address field. Null means the register did not answer. */
+export interface PostcodeTowns {
+  postcodeTowns(postcode: string, town?: string): Promise<PostcodeTown[] | null>;
+}
+
 /** Which postcodes a street or a town has, from the official register. Null means the register did not answer. */
 export interface PostcodeRegister {
   streetPostcodes(street: string, town: string): Promise<string[] | null>;
@@ -28,7 +36,7 @@ const TIMEOUT_MS = 5_000;
 type RegisterRow = { name?: string; postalCode?: string; postalcode?: string; locality?: string };
 
 /** Official German postcodes and streets (openplzapi.org, free, no key). Any failure means "not checked", never an alarm. */
-export class OpenPlzChecker implements AddressChecker, PostcodeRegister {
+export class OpenPlzChecker implements AddressChecker, PostcodeRegister, PostcodeTowns {
   private readonly cache = new Map<string, Promise<unknown>>();
   private readonly baseUrl: string;
 
@@ -84,6 +92,27 @@ export class OpenPlzChecker implements AddressChecker, PostcodeRegister {
     try {
       const rows = await this.get<RegisterRow[]>("de/Localities", { name: literal(town.trim()), pageSize: "50" });
       return codesOf(inTown(rows, (row) => row.name, town));
+    } catch {
+      return null;
+    }
+  }
+
+  /** «37120» → Bovenden; «371» → every town whose postcode starts so; «37120 Bov» keeps the towns starting with «Bov». */
+  async postcodeTowns(postcode: string, town = ""): Promise<PostcodeTown[] | null> {
+    if (!/^\d{3,5}$/.test(postcode)) return [];
+    try {
+      const rows = await this.get<Array<RegisterRow & { district?: { name?: string }; municipality?: { name?: string } }>>("de/Localities",
+        { postalCode: postcode.length === 5 ? postcode : `^${postcode}`, pageSize: "50" });
+      const wanted = normalize(town);
+      const seen = new Set<string>();
+      return rows.flatMap((row) => {
+        const postalCode = row.postalCode ?? row.postalcode ?? "", city = row.name?.trim() ?? "";
+        const key = `${postalCode} ${normalize(city)}`;
+        if (!/^\d{5}$/.test(postalCode) || !city || seen.has(key) || (wanted && !normalize(city).startsWith(wanted))) return [];
+        seen.add(key);
+        const district = row.district?.name?.trim() || row.municipality?.name?.trim() || null;
+        return [{ postalCode, city, district: district && normalize(district) !== normalize(city) ? district : null }];
+      }).sort((a, b) => a.postalCode.localeCompare(b.postalCode) || a.city.localeCompare(b.city, "de"));
     } catch {
       return null;
     }

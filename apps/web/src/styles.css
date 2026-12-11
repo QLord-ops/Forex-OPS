@@ -581,6 +581,9 @@ main a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .route-point:first-child .route-point-number { background: rgb(var(--bg-059669)); }
 .route-point-note { display: block; margin-top: .2rem; color: rgb(var(--tx-475569)); font-size: .68rem; font-weight: 700; }
 .route-point-note-error { color: rgb(var(--tx-be123c)); }
+.route-own-start { display: grid; gap: .25rem; margin-top: .25rem; }
+.route-own-start-toggle { justify-self: start; padding: 0; border: 0; background: none; color: rgb(var(--tx-1d4ed8)); font-size: .72rem; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.route-own-start-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
 .route-point .icon-button-compact { margin-top: .2rem; }
 .route-point .icon-button-compact:disabled { opacity: .35; }
 .route-add-point { display: inline-flex; align-items: center; gap: .35rem; margin-top: .5rem; border: 1px dashed rgb(var(--ln-94a3b8)); border-radius: .55rem; padding: .4rem .65rem; color: rgb(var(--tx-1d4ed8)); font-size: .75rem; font-weight: 850; }

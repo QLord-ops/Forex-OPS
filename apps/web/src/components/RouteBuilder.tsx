@@ -29,6 +29,8 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
   onPreview: (preview: MapRoutePreview | null) => void
 }) {
   const [points, setPoints] = useState<RoutePoint[]>(() => [newPoint(selectedVehicleNumber ? `LKW ${selectedVehicleNumber}` : ''), newPoint()])
+  // The truck starts somewhere else than where its GPS is now: its hours, from this place (owner, 11.12.2026).
+  const [ownStart, setOwnStart] = useState<RoutePoint | null>(null)
   const [result, setResult] = useState<RouteScenario | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -74,6 +76,7 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
   const matches = useMemo(() => points.map((point) => looksLikeVehicleReference(point.value) || vehicleMatch(point.value, vehicles).status === 'MATCHED'
     ? vehicleMatch(point.value, vehicles) : null), [points, vehicles])
   const start = matches[0]
+  const truckStart = start?.status === 'MATCHED' && ownStart ? ownStart : null
   const misplacedVehicle = matches.findIndex((match, index) => index > 0 && match?.status === 'MATCHED')
 
   function invalidate() {
@@ -159,6 +162,7 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
     if (misplacedVehicle > 0) { setError(`Машину можно указать только первой точкой. Сейчас она в точке ${misplacedVehicle + 1}.`); return }
     if (start?.status === 'AMBIGUOUS') { setError(`Номер подходит нескольким машинам: ${start.candidates?.map((vehicle) => `LKW ${vehicle.vehicleNumber}`).join(', ')}. Укажите госномер.`); return }
     if (start?.status === 'NOT_FOUND') { setError('Машина не найдена. Укажите её номер, госномер или начальный адрес.'); return }
+    if (truckStart && !truckStart.value.trim()) { setError('Укажите, откуда стартует машина, или уберите «Старт не с позиции машины».'); return }
 
     controller.current?.abort()
     const request = new AbortController()
@@ -168,9 +172,10 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
     setBusy(true); setError(''); setResult(null); setLegs([]); setChoice([]); setActiveLeg(0); setRetiming(false); publish(null)
     try {
       const stops = filled.slice(1).map((address, index) => ({ address, ...(points[index + 1]?.coords ? { coords: points[index + 1]!.coords } : {}) }))
+      const from = (point: RoutePoint) => ({ originAddress: point.value.trim(), ...(point.coords ? { originCoords: point.coords } : {}) })
       const body: RouteScenarioRequest = start?.status === 'MATCHED'
-        ? { vehicleId: start.id, startMode: 'NOW', includeQueueImpact: false, stops }
-        : { originAddress: filled[0], stops }
+        ? { vehicleId: start.id, startMode: 'NOW', includeQueueImpact: false, stops, ...(truckStart ? from(truckStart) : {}) }
+        : { ...from(points[0]!), stops }
       const scenario = await previewRouteScenario(body, request.signal)
       if (request.signal.aborted) return
       const labels = filled.slice(1)
@@ -180,7 +185,7 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
       base.current = {
         request: { ...body, stops: scenario.stops.map((stop, index) => ({ address: stops[index]?.address ?? stop.address, coords: stop.coords })) },
         result: scenario,
-        label: start?.vehicle ? `Маршрут LKW ${start.vehicle.vehicleNumber}` : 'Предпросмотр маршрута',
+        label: start?.vehicle ? `Маршрут LKW ${start.vehicle.vehicleNumber}${truckStart ? ` от ${truckStart.value.trim()}` : ''}` : 'Предпросмотр маршрута',
         stopsOnMap: scenario.stops.map((stop, index) => ({ coordinate: [stop.coords.longitude, stop.coords.latitude], label: String(index + 2), title: labels[index] ?? stop.address })),
         key: `route-${Date.now()}`
       }
@@ -200,12 +205,14 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
   const totalMeters = legs.length ? composeRoute(legs, choice).distanceMeters : result?.distanceMeters ?? 0
 
   return <form className="map-action-content route-builder" onSubmit={(event) => { event.preventDefault(); void calculate() }} aria-label="Построить маршрут">
-    <p className="quick-order-hint route-builder-hint">Первая точка — номер машины (например <strong>125</strong>) или начальный адрес. Зажмите <GripVertical className="inline h-3.5 w-3.5" aria-hidden="true" />, чтобы поменять точки местами.</p>
+    <p className="quick-order-hint route-builder-hint">Старт — номер машины (например <strong>125</strong>) или любой адрес: город, индекс, фирма. Зажмите <GripVertical className="inline h-3.5 w-3.5" aria-hidden="true" />, чтобы поменять точки местами.</p>
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
       <SortableContext items={points.map((point) => point.id)} strategy={verticalListSortingStrategy}>
         <ol className="route-points">
           {points.map((point, index) => <SortablePoint key={point.id} point={point} index={index} total={points.length} match={matches[index]} vehicles={vehicles}
-            onChange={(value, coords) => update(point.id, value, coords)} onRemove={() => remove(point.id)} />)}
+            onChange={(value, coords) => update(point.id, value, coords)} onRemove={() => remove(point.id)}
+            ownStart={index === 0 && start?.status === 'MATCHED' ? { point: ownStart, toggle: () => { invalidate(); setOwnStart((current) => current ? null : newPoint()) },
+              change: (value, coords) => { invalidate(); setOwnStart((current) => current ? { ...current, value, coords } : current) } } : undefined} />)}
         </ol>
       </SortableContext>
     </DndContext>
@@ -219,7 +226,7 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
     {result && legs.length ? <RouteVariants legs={legs} choice={choice} activeLeg={activeLeg} busy={retiming} live={live} onActiveLeg={switchLeg} onChoose={choose} /> : null}
     {result ? <div className="manual-scenario-result route-builder-result" aria-live="polite">
       <div className="route-builder-total"><strong>{formatRouteKm(totalMeters)}</strong>{durationMinutes !== null ? <span>{formatDuration(durationMinutes)} в пути{result.stops.length > 1 ? ' со всеми точками' : ''}</span> : null}</div>
-      <p className="route-builder-source">{live ? 'TomTom · с учётом пробок' : 'Без актуальных пробок'}{result.vehicleNumber ? ` · старт LKW ${result.vehicleNumber}` : ''}</p>
+      <p className="route-builder-source">{live ? 'TomTom · с учётом пробок' : 'Без актуальных пробок'}{result.vehicleNumber ? ` · LKW ${result.vehicleNumber}` : ''}{result.originAddress ? ` · старт ${result.originAddress}` : result.vehicleNumber ? ' · от позиции машины' : ''}</p>
       <ol className="route-builder-eta">{result.stops.map((stop, index) => {
         const leg = legs[index] ? chosenOption(legs[index], choice[index]) : undefined
         const day = drivingDayText(stop.driveLeftSeconds, stop.extendedDay)
@@ -233,9 +240,11 @@ export function RouteBuilder({ vehicles, selectedVehicleNumber, onPreview }: {
   </form>
 }
 
-function SortablePoint({ point, index, total, match, vehicles, onChange, onRemove }: {
+type OwnStart = { point: RoutePoint | null; toggle: () => void; change: (value: string, coords?: RoutePoint['coords']) => void }
+
+function SortablePoint({ point, index, total, match, vehicles, onChange, onRemove, ownStart }: {
   point: RoutePoint; index: number; total: number; match: VehicleMatch | null; vehicles: Vehicle[]
-  onChange: (value: string, coords?: RoutePoint['coords']) => void; onRemove: () => void
+  onChange: (value: string, coords?: RoutePoint['coords']) => void; onRemove: () => void; ownStart?: OwnStart
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: point.id })
   const inputId = `route-point-${point.id}`
@@ -251,10 +260,20 @@ function SortablePoint({ point, index, total, match, vehicles, onChange, onRemov
       <AddressInput id={inputId} value={point.value} onChange={(value) => onChange(value)} placeholder={index === 0 ? 'Номер машины или адрес' : 'Город, фирма или адрес'}
         onPick={(item) => onChange(`${item.label}, ${suggestionAddress(item)}`, { latitude: item.latitude, longitude: item.longitude })}
         extraOptions={index === 0 ? vehicleOptions(vehicles, point.value) : undefined} />
-      {index > 0 && point.coords ? <small className="route-point-note"><MapPin className="inline h-3.5 w-3.5" aria-hidden="true" /> точные координаты из адресной книги</small> : null}
+      {point.coords && !vehicle ? <small className="route-point-note"><MapPin className="inline h-3.5 w-3.5" aria-hidden="true" /> точные координаты из адресной книги</small> : null}
       {index === 0 && point.value.trim() ? <small className="route-point-note">{vehicle
-        ? <><Truck className="inline h-3.5 w-3.5" aria-hidden="true" /> LKW {vehicle.vehicleNumber}{vehicle.licensePlate ? ` · ${vehicle.licensePlate}` : ''} · от текущей позиции</>
-        : match?.status === 'AMBIGUOUS' ? 'Несколько машин с таким номером' : match ? 'Машина не найдена' : 'Адрес старта'}</small> : null}
+        ? <><Truck className="inline h-3.5 w-3.5" aria-hidden="true" /> LKW {vehicle.vehicleNumber}{vehicle.licensePlate ? ` · ${vehicle.licensePlate}` : ''} · {ownStart?.point ? 'её часы, старт с адреса ниже' : 'от текущей позиции'}</>
+        : match?.status === 'AMBIGUOUS' ? 'Несколько машин с таким номером' : match ? 'Машина не найдена' : point.coords ? null : 'Адрес старта'}</small> : null}
+      {ownStart ? <div className="route-own-start">
+        <button type="button" className="route-own-start-toggle" onClick={ownStart.toggle} aria-expanded={Boolean(ownStart.point)}>
+          {ownStart.point ? 'Старт с позиции машины' : 'Старт не с позиции машины'}
+        </button>
+        {ownStart.point ? <>
+          <label className="sr-only" htmlFor={`${inputId}-from`}>Откуда стартует машина</label>
+          <AddressInput id={`${inputId}-from`} value={ownStart.point.value} onChange={(value) => ownStart.change(value)} placeholder="Откуда стартует: город, индекс или адрес"
+            onPick={(item) => ownStart.change(`${item.label}, ${suggestionAddress(item)}`, { latitude: item.latitude, longitude: item.longitude })} />
+        </> : null}
+      </div> : null}
       {index > 0 && vehicle ? <small className="route-point-note route-point-note-error">Машину можно указать только первой точкой</small> : null}
     </div>
     <button type="button" className="icon-button icon-button-compact" onClick={onRemove} disabled={total <= 2} aria-label={`Удалить точку ${index + 1}`}>

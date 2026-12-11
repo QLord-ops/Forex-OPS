@@ -24,6 +24,7 @@ export const assistantApi = {
 export type RouteScenarioRequest = {
   vehicleId?: string
   originAddress?: string
+  originCoords?: { latitude: number; longitude: number }
   startMode?: 'AFTER_CURRENT_TOUR' | 'NOW' | 'AFTER_QUEUE'
   startAt?: string
   includeQueueImpact?: boolean
