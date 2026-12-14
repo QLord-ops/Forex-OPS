@@ -132,4 +132,38 @@ export class PushService {
     }
     return { sent, removed };
   }
+
+  /**
+   * One message of its own text per audience (the Termin reminder): every phone gets what `build` makes of the trucks
+   * its dispatcher looks after — an admin's phone too, a reminder is work for whoever runs the truck.
+   */
+  async broadcast(build: (visible: (vehicleId: string) => boolean) => { title: string; body: string; tag: string; url: string } | null,
+    visibleTo: (dispatcherId: string | null) => Promise<(vehicleId: string) => boolean>, now = new Date()) {
+    if (!this.keys) return { sent: 0, removed: 0 };
+    let sent = 0;
+    let removed = 0;
+    const payloads = new Map<string, string | null>();
+    for (const subscription of await this.db.pushSubscription.findMany()) {
+      const audience = subscription.dispatcherId ?? '';
+      if (!payloads.has(audience)) {
+        const payload = build(await visibleTo(subscription.dispatcherId));
+        payloads.set(audience, payload ? JSON.stringify(payload) : null);
+      }
+      const payload = payloads.get(audience);
+      if (!payload) continue;
+      try {
+        await this.send({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } }, payload,
+          { vapidDetails: this.keys, TTL: 3600, urgency: 'normal', timeout: 10_000 });
+        await this.db.pushSubscription.update({ where: { id: subscription.id }, data: { lastSentAt: now, failures: 0 } });
+        sent += 1;
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410 || subscription.failures + 1 >= MAX_FAILURES) {
+          await this.db.pushSubscription.deleteMany({ where: { id: subscription.id } });
+          removed += 1;
+        } else await this.db.pushSubscription.update({ where: { id: subscription.id }, data: { failures: { increment: 1 } } });
+      }
+    }
+    return { sent, removed };
+  }
 }
