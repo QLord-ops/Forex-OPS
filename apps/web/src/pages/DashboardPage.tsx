@@ -375,8 +375,8 @@ function FleetSummary({ rows, decisions, filter, onFilter }: { rows: DashboardVe
   const termin = rows.filter((row) => terminToday(row)).length
   const noTermin = new Set(missing.items.map((item) => item.vehicleId)).size
   const longest = rows.reduce((max, row) => vehicleStatus(row).tone === 'stop' && row.dwellMinutes ? Math.max(max, row.dwellMinutes) : max, 0)
-  const items: Array<{ value: string; label: string; tone?: string; filter?: FleetFilter; open?: () => void; pressed?: boolean; title?: string; wait?: boolean }> = [
-    { value: String(rows.length), label: 'машин', filter: 'ALL' },
+  const items: Array<{ value: string; label: string; tone?: string; filter?: FleetFilter; open?: () => void; pressed?: boolean; title?: string; wait?: boolean; keep?: boolean }> = [
+    { value: String(rows.length), label: 'машин', filter: 'ALL', keep: true },
     { value: String(late), label: 'опаздывает', tone: late ? 'late' : undefined, filter: 'LATE', title: 'ETA позже Termin или задержка в пути' },
     { value: String(atStop), label: 'на точке', tone: atStop ? 'stop' : undefined, filter: 'AT_STOP' },
     { value: String(termin), label: 'Termin сегодня', tone: termin ? 'termin' : undefined, filter: 'TERMIN' },
@@ -384,12 +384,24 @@ function FleetSummary({ rows, decisions, filter, onFilter }: { rows: DashboardVe
     { value: String(decisions), label: decisions === 1 ? 'вопрос' : 'вопросов', tone: decisions ? 'late' : undefined, filter: 'DECIDE' },
     { value: longest ? formatDurationMinutes(Math.round(longest)) : '–', label: 'дольше всех на точке', tone: longest >= 120 ? 'late' : longest ? 'stop' : undefined, wait: true }
   ]
-  return <div className="fleet-summary" role="group" aria-label="Смена: сводка">
+  // A phone shows only the figures that ask for something (owner, 14.12): a zero is one line less over the map.
+  const quiet = (item: { value: string; keep?: boolean }) => !item.keep && (item.value === '0' || item.value === '–')
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = strip.current
+    const stage = node?.closest<HTMLElement>('.dashboard-stage')
+    if (!node || !stage || typeof ResizeObserver === 'undefined') return
+    // The map buttons stand under the strip, however many lines it takes.
+    const watcher = new ResizeObserver(() => stage.style.setProperty('--summary-height', `${Math.round(node.getBoundingClientRect().height)}px`))
+    watcher.observe(node)
+    return () => { watcher.disconnect(); stage.style.removeProperty('--summary-height') }
+  }, [])
+  return <div ref={strip} className="fleet-summary" role="group" aria-label="Смена: сводка">
     {items.map((item) => item.open
-      ? <button key={item.label} type="button" className={classNames('fleet-summary-item', item.tone && `fleet-summary-${item.tone}`)} aria-pressed={item.pressed} onClick={item.open} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></button>
+      ? <button key={item.label} type="button" className={classNames('fleet-summary-item', quiet(item) && 'fleet-summary-quiet', item.tone && `fleet-summary-${item.tone}`)} aria-pressed={item.pressed} onClick={item.open} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></button>
       : item.filter
-      ? <button key={item.label} type="button" className={classNames('fleet-summary-item', item.tone && `fleet-summary-${item.tone}`)} aria-pressed={filter === item.filter} onClick={() => onFilter(item.filter!)} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></button>
-      : <span key={item.label} className={classNames('fleet-summary-item', item.wait && 'fleet-summary-wait', item.tone && `fleet-summary-${item.tone}`)} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></span>)}
+      ? <button key={item.label} type="button" className={classNames('fleet-summary-item', quiet(item) && 'fleet-summary-quiet', item.tone && `fleet-summary-${item.tone}`)} aria-pressed={filter === item.filter} onClick={() => onFilter(item.filter!)} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></button>
+      : <span key={item.label} className={classNames('fleet-summary-item', item.wait && 'fleet-summary-wait', quiet(item) && 'fleet-summary-quiet', item.tone && `fleet-summary-${item.tone}`)} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></span>)}
     <time className="fleet-summary-clock" dateTime={new Date(now).toISOString()}>{new Intl.DateTimeFormat('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(now).replace(',', ' ·')}</time>
   </div>
 }
