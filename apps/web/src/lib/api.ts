@@ -1,3 +1,4 @@
+import type { Ticket } from './tickets'
 import type { MissingTermin } from './termin-missing'
 import type {
   CustomerNotice,
@@ -354,6 +355,9 @@ export const api = {
     request<{ id: string; status: string }>('/appointments/pending', { method: 'POST', body: JSON.stringify(payload) }),
   /** Required Termine that have not come yet, for the trucks this person looks after, and when the reminder comes up. */
   missingTermins: () => request<{ slots: string[]; items: MissingTermin[] }>('/termin/missing'),
+  tickets: () => request<{ open: number; tickets: Ticket[] }>('/tickets'),
+  reportTicket: (input: { title: string; description?: string; vehicleId?: string; documentId?: string }) => request<Ticket>('/tickets', { method: 'POST', body: JSON.stringify(input) }),
+  resolveTicket: (id: string) => request<Ticket>(`/tickets/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: '{}' }),
   pendingAppointments: () => request<{ items: PendingAppointment[] }>('/appointments/pending'),
   /** «Сообщить заказчику»: records that the dispatcher sent the delay letter from their own mail program. */
   recordCustomerNotice: (vehicleId: string, input: { tourId: string; stopId: string; channel: 'EMAIL' | 'COPY'; etaAt: string | null; delayMinutes: number | null; recipients: number }) =>
