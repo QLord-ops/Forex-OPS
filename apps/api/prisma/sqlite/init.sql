@@ -655,3 +655,25 @@ CREATE TABLE "TourDistance" (
 );
 CREATE UNIQUE INDEX "TourDistance_tourId_key" ON "TourDistance"("tourId");
 CREATE INDEX "TourDistance_vehicleId_startAt_idx" ON "TourDistance"("vehicleId", "startAt");
+
+CREATE TABLE "Ticket" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "kind" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'OPEN',
+    "title" TEXT NOT NULL,
+    "description" TEXT,
+    "detailsJson" TEXT NOT NULL DEFAULT '{}',
+    "dedupKey" TEXT,
+    "documentId" TEXT,
+    "vehicleId" TEXT,
+    "createdByDispatcherId" TEXT,
+    "resolvedByDispatcherId" TEXT,
+    "resolvedAt" DATETIME,
+    "githubIssueNumber" INTEGER,
+    "githubIssueUrl" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+CREATE UNIQUE INDEX "Ticket_dedupKey_key" ON "Ticket"("dedupKey");
+CREATE INDEX "Ticket_status_createdAt_idx" ON "Ticket"("status", "createdAt");
+CREATE INDEX "Ticket_documentId_idx" ON "Ticket"("documentId");
