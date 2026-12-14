@@ -12,6 +12,7 @@ import './mobile.css'
 import { DecisionGroups, OperationsNotifications } from './OperationsNotifications'
 import { needsAttention } from '../lib/alerts'
 import { TerminDigest } from './TerminDigest'
+import { Tickets } from './Tickets'
 import { UpdateNotice } from './UpdateNotice'
 
 /** `also` keeps a section lit on the pages that belong to it; `hint` is the tooltip of a label too short to say it all. */
@@ -45,6 +46,7 @@ function Shell() {
       <DispatcherAssistant />
       <GuidedTour />
       <TerminDigest />
+      <Tickets />
       <UpdateNotice />
     </div>
   )

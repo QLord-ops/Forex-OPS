@@ -27,6 +27,7 @@ import { getRoutePreview, setRoutePreview, subscribeRoutePreview } from '../lib/
 import { etaText, routeProgress, type StopState } from '../lib/route-progress'
 import { currentStopOf, terminOf } from '../lib/tours'
 import { terminMissingStore, useMissingTermins } from '../lib/termin-missing'
+import { ticketStore, useTickets } from '../lib/tickets'
 import { stopEta, stopTerminLabel } from '../lib/stop-times'
 import { classNames, formatDateTime, formatDurationMinutes, formatTime, placeName, shortAddress, statusLabel, stopTypeLabel } from '../lib/format'
 import { drivingDayText } from '../lib/driving-day'
@@ -368,6 +369,7 @@ export function DashboardPage() {
 /** The shift at a glance above the map: each figure filters the list where a filter exists. */
 function FleetSummary({ rows, decisions, filter, onFilter }: { rows: DashboardVehicle[]; decisions: number; filter: FleetFilter; onFilter: (value: FleetFilter) => void }) {
   const missing = useMissingTermins()
+  const ticketList = useTickets()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer) }, [])
   const late = rows.filter((row) => runsLate(row)).length
@@ -382,6 +384,7 @@ function FleetSummary({ rows, decisions, filter, onFilter }: { rows: DashboardVe
     { value: String(termin), label: 'Termin сегодня', tone: termin ? 'termin' : undefined, filter: 'TERMIN' },
     { value: String(noTermin), label: 'Termin нет', tone: noTermin ? 'late' : undefined, open: terminMissingStore.open, pressed: missing.open, title: 'Машины, у которых заказчик ещё не прислал обязательный Termin. Открыть список' },
     { value: String(decisions), label: decisions === 1 ? 'вопрос' : 'вопросов', tone: decisions ? 'late' : undefined, filter: 'DECIDE' },
+    { value: String(ticketList.openCount), label: ticketList.openCount === 1 ? 'тикет' : 'тикетов', tone: ticketList.openCount ? 'stop' : undefined, open: ticketStore.open, pressed: ticketList.open, title: 'Auftrag, которые не прочитались или остались с красным адресом, и сообщения диспетчеров. Открыть список' },
     { value: longest ? formatDurationMinutes(Math.round(longest)) : '–', label: 'дольше всех на точке', tone: longest >= 120 ? 'late' : longest ? 'stop' : undefined }
   ]
   return <div className="fleet-summary" role="group" aria-label="Смена: сводка">

@@ -1,0 +1,13 @@
+/* The ticket list shares the window of the Termin reminder (termin-digest.css); only its own rows are here. */
+.tickets { grid-template-rows: auto minmax(0, 1fr); }
+.tickets-head { color: var(--t-muted); }
+.tickets-body { display: grid; align-content: start; gap: 8px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.tickets-body .termin-digest-list { overflow: visible; }
+.tickets-row strong { font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.tickets-kind { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; margin: 0; color: var(--t-muted); font-size: .6875rem; }
+.tickets-line { margin: 0; color: var(--t-muted); font-size: .75rem; overflow-wrap: anywhere; }
+.tickets-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.tickets-done summary { cursor: pointer; color: var(--t-muted); font-size: .75rem; }
+.tickets-done summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tickets-done .termin-digest-list { margin-top: 6px; }
+.tickets-form { border: 1px solid var(--b-default); border-radius: 10px; padding: 8px; }

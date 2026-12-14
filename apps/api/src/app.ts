@@ -84,6 +84,8 @@ import { CustomerService, isMine } from './services/customers.js';
 import { PushService } from './services/push.js';
 import { TERMIN_DIGEST_SLOTS, TerminDigestService } from './services/termin-digest.js';
 import { registerPushRoutes } from './routes/push.js';
+import { registerTicketRoutes } from './routes/tickets.js';
+import { TicketService } from './services/tickets.js';
 import { resolveImportCustomer, vehicleKey, type ImportCustomer } from './services/customer-resolver.js';
 import { scoreDraft } from './services/field-confidence.js';
 import { berlinToday } from './services/order-dates.js';
@@ -150,6 +152,7 @@ const importLearning = new ImportLearningService(prisma, addressRules);
 const customerService = new CustomerService(prisma);
 const pushService = new PushService(prisma);
 const terminDigest = new TerminDigestService(prisma);
+const tickets = new TicketService(prisma);
 
 /** The trucks whose notifications reach this person: a dispatcher's own, every truck for an admin and the shared login. */
 async function visibleTo(dispatcherId: string | null | undefined, scope: VisibilityScope = 'ALL'): Promise<(vehicleId: string) => boolean> {
@@ -291,6 +294,8 @@ async function withStoredDocument<T extends { documentKind?: string; drafts: Arr
     const warnings = stored.attachedTourId
       ? [...preview.warnings, { code: 'DOCUMENT_ALREADY_ATTACHED', message: 'Этот файл уже сохранён с другим туром — проверьте, не дубль ли это.' }]
       : preview.warnings;
+    // A ticket never delays or fails the reading itself.
+    await tickets.importRead(stored.id, preview.drafts as Parameters<TicketService['importRead']>[1], file, auditActor(request)).catch(() => undefined);
     return { ...preview, warnings, documentId: stored.id, documentReused: stored.reused, attachedTourId: stored.attachedTourId };
   } catch (error) {
     request.log.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Auftrag не сохранён в базе; разбор отдан без документа');
@@ -591,6 +596,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   registerCustomerRoutes(app, customerService);
   registerCoverRoutes(app, prisma);
   registerPushRoutes(app, pushService);
+  registerTicketRoutes(app, tickets);
   await registerRouteScenarioRoutes(app, { service: scenarioService });
 
   // AI readings (PDF, screenshots, re-reading) share two places; Excel is read locally and has its own.
@@ -1136,6 +1142,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
       } catch (error) {
         if (error instanceof AssistantError) throw error;
         request.log.error({ errorType: error instanceof Error ? error.name : 'unknown' }, "Не удалось разобрать книгу Excel");
+        await tickets.importFailed({ buffer, filename, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, error, auditActor(request)).catch(() => undefined);
         return reply.status(422).send({ error: "Не удалось безопасно прочитать книгу Excel." });
       }
       return withStoredDocument(await withFieldConfidence(await withCustomer(await withAddressRules({
@@ -1186,6 +1193,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
           if (error instanceof AssistantError) throw error;
           importHealth.readingFailed();
           request.log.error({ errorType: error instanceof Error ? error.name : "unknown" }, "Не удалось заново разобрать Auftrag");
+          await tickets.importFailed({ buffer: file.content, filename: file.filename, mimeType: file.mimeType }, error, auditActor(request)).catch(() => undefined);
           // Not 5xx, as for a first reading: the proxies in front of the API replace a 502 with their own page.
           return { status: 422, error: readingFailedText(error, "Не удалось прочитать Auftrag заново. Повторите попытку позже.") };
         }
@@ -1253,6 +1261,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
           if (error instanceof Error && error.message.includes("OPENAI_API_KEY")) throw new ImportJobError("OpenAI ещё не настроен для импорта PDF.", 503);
           importHealth.readingFailed();
           request.log.error({ err: error }, "Не удалось распознать PDF-заказ");
+          await tickets.importFailed({ buffer, filename, mimeType: "application/pdf" }, error, auditActor(request)).catch(() => undefined);
           // Not 5xx: the proxies in front of the API replace a 502 with their own page and the dispatcher would read «server down».
           throw new ImportJobError(readingFailedText(error, "Не удалось прочитать PDF-заказ. Проверьте файл и повторите попытку."), 422);
         }
@@ -1315,6 +1324,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
           if (error instanceof Error && error.message.includes("OPENAI_API_KEY")) throw new ImportJobError("OpenAI ещё не настроен для импорта скриншотов.", 503);
           importHealth.readingFailed();
           request.log.error({ err: error }, "Не удалось распознать скриншот заказа");
+          await tickets.importFailed({ buffer, filename, mimeType }, error, auditActor(request)).catch(() => undefined);
           throw new ImportJobError(readingFailedText(error, "Не удалось прочитать скриншот. Проверьте файл и повторите попытку."), 422);
         }
       }, () => slot.leave());
