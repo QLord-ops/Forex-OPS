@@ -51,6 +51,7 @@ const modelOrder = [
   "tour",
   // Kilometres of a tour belong to it.
   "tourDistance",
+  "ticket",
   "stop",
   "leg",
   "event",
