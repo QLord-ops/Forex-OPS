@@ -19,7 +19,8 @@ export function Tickets() {
   const load = useCallback(async () => {
     try {
       const result = await api.tickets()
-      ticketStore.set(result.tickets, result.open)
+      // An answer of another shape (an older server during a rollout) is an empty list, never a broken page.
+      ticketStore.set(Array.isArray(result?.tickets) ? result.tickets : [], typeof result?.open === 'number' ? result.open : 0)
     } catch { /* the figure keeps its last value; the next round reads again */ }
   }, [])
   useEffect(() => {
