@@ -22,7 +22,9 @@ export function TerminDigest() {
 
   const load = useCallback(async () => {
     try {
-      const result = await api.missingTermins()
+      const answer = await api.missingTermins()
+      // An answer of another shape (an older server during a rollout) is an empty list, never a broken page.
+      const result = { items: Array.isArray(answer?.items) ? answer.items : [], slots: Array.isArray(answer?.slots) ? answer.slots : [] }
       terminMissingStore.set(result.items, result.slots)
       return result
     } catch { return null }
