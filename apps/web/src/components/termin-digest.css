@@ -21,10 +21,11 @@
 .termin-digest-letter label span { color: var(--t-muted); }
 .termin-digest-letter input, .termin-digest-letter textarea { width: 100%; border: 1px solid var(--b-default); border-radius: 8px; background: var(--s-card); padding: 5px 8px; color: var(--t-primary); font-size: .8125rem; }
 .termin-digest-letter textarea { resize: vertical; line-height: 1.45; }
-.termin-digest-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.termin-digest-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.termin-digest button:not(.termin-digest-truck) { flex-shrink: 0; white-space: nowrap; }
 .termin-digest-done { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--st-go); font-size: .75rem; font-weight: 500; }
 .termin-digest-error { margin: 0; color: var(--st-late); font-size: .75rem; }
 .termin-digest-empty { margin: 0; color: var(--t-muted); font-size: .8125rem; }
 .termin-digest-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .termin-digest-foot p { margin: 0; color: var(--t-muted); font-size: .6875rem; line-height: 1.35; }
-@media (max-width: 767px) { .termin-digest-stop { grid-template-columns: minmax(0, 1fr); } .termin-digest-stop > button { justify-self: start; } }
+@media (max-width: 767px) { .termin-digest-stop { grid-template-columns: minmax(0, 1fr); } .termin-digest-stop > button { justify-self: start; } .termin-digest-actions > * { flex: 1 1 auto; } }

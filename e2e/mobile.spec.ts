@@ -75,6 +75,13 @@ test('телефон: верх карты — сводка, кнопки кар�
   // «Адрес / Маршрут / Auftrag» right under the summary, the map buttons under them.
   expect(bar.y).toBeGreaterThanOrEqual(summary.y + summary.height + 8)
   expect(zoom.y).toBeGreaterThanOrEqual(bar.y + bar.height + 8)
+  // No figure of the summary runs into its neighbour or out of the strip (14.12).
+  const figures = await stage.locator('.fleet-summary-item:visible').evaluateAll((items) => items.map((item) => { const label = item.querySelector('span')!.getBoundingClientRect(); const own = item.getBoundingClientRect(); return { top: own.top, left: label.left, right: label.right } }))
+  for (const [index, figure] of figures.entries()) {
+    expect(figure.right).toBeLessThanOrEqual(summary.x + summary.width)
+    const next = figures[index + 1]
+    if (next && next.top === figure.top) expect(figure.right).toBeLessThanOrEqual(next.left)
+  }
   for (const name of ['Адрес', 'Маршрут', 'Auftrag']) expect((await stage.locator('.map-action-bar').getByRole('button', { name }).boundingBox())!.height).toBeGreaterThanOrEqual(40)
   expect(await sideways(page)).toBe(0)
 })
