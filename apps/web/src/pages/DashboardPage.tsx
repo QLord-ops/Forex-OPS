@@ -384,7 +384,7 @@ function FleetSummary({ rows, decisions, filter, onFilter }: { rows: DashboardVe
     { value: String(termin), label: 'Termin сегодня', tone: termin ? 'termin' : undefined, filter: 'TERMIN' },
     { value: String(noTermin), label: 'Termin нет', tone: noTermin ? 'late' : undefined, open: terminMissingStore.open, pressed: missing.open, title: 'Машины, у которых заказчик ещё не прислал обязательный Termin. Открыть список' },
     { value: String(decisions), label: decisions === 1 ? 'вопрос' : 'вопросов', tone: decisions ? 'late' : undefined, filter: 'DECIDE' },
-    { value: String(ticketList.openCount), label: ticketList.openCount === 1 ? 'тикет' : 'тикетов', tone: ticketList.openCount ? 'stop' : undefined, open: ticketStore.open, pressed: ticketList.open, title: 'Auftrag, которые не прочитались или остались с красным адресом, и сообщения диспетчеров. Открыть список' },
+    { value: String(ticketList.openCount), label: ticketList.openCount === 1 ? 'тикет' : 'тикетов', tone: ticketList.openCount ? 'stop' : undefined, open: ticketStore.open, pressed: ticketList.open, keep: true, title: 'Auftrag, которые не прочитались или остались с красным адресом, и сообщения диспетчеров. Открыть список' },
     { value: longest ? formatDurationMinutes(Math.round(longest)) : '–', label: 'дольше всех на точке', tone: longest >= 120 ? 'late' : longest ? 'stop' : undefined, wait: true }
   ]
   // A phone shows only the figures that ask for something (owner, 14.12): a zero is one line less over the map.
