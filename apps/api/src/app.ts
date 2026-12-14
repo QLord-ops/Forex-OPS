@@ -86,6 +86,7 @@ import { TERMIN_DIGEST_SLOTS, TerminDigestService } from './services/termin-dige
 import { registerPushRoutes } from './routes/push.js';
 import { registerTicketRoutes } from './routes/tickets.js';
 import { TicketService } from './services/tickets.js';
+import { TicketGithub } from './services/ticket-github.js';
 import { resolveImportCustomer, vehicleKey, type ImportCustomer } from './services/customer-resolver.js';
 import { scoreDraft } from './services/field-confidence.js';
 import { berlinToday } from './services/order-dates.js';
@@ -153,6 +154,7 @@ const customerService = new CustomerService(prisma);
 const pushService = new PushService(prisma);
 const terminDigest = new TerminDigestService(prisma);
 const tickets = new TicketService(prisma);
+const ticketGithub = new TicketGithub(prisma);
 
 /** The trucks whose notifications reach this person: a dispatcher's own, every truck for an admin and the shared login. */
 async function visibleTo(dispatcherId: string | null | undefined, scope: VisibilityScope = 'ALL'): Promise<(vehicleId: string) => boolean> {
@@ -690,6 +692,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
       await tickStep('traffic', () => trafficService.tick());
       await tickStep('dailyStatus', () => dailyStatus.runIfDue(new Date()));
       await tickStep('terminDigest', () => terminDigest.runIfDue((build, at) => pushService.broadcast(build, (dispatcherId) => visibleTo(dispatcherId, 'MINE'), at)));
+      if (ticketGithub.enabled()) await tickStep('ticketGithub', () => ticketGithub.sync(new Date()));
       await tickStep('dailyDistance', () => dailyDistance.run(new Date()));
       await tickStep('stopJournal', () => stopJournal.run(new Date()));
       await tickStep('tourDistance', () => tourDistance.run(new Date()));
