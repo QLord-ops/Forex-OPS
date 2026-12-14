@@ -354,20 +354,20 @@ button.fleet-summary-item:focus-visible { outline: 2px solid var(--focus); outli
 
 /* ---- Phone: the shift summary is a strip of its own above the map buttons ---- */
 @media (max-width: 767px) {
-  /* Two rows of figures: seven in one row ran into each other at 360 px (owner, 14.12). */
-  .dashboard-stage .fleet-summary { top: 8px; right: 8px; left: 8px; display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px; overflow: hidden; border-radius: 14px; }
-  .fleet-summary-item { min-width: 0; padding: 2px 6px; }
-  .fleet-summary-item strong { font-size: 1rem; }
+  /* One low line (owner, 14.12): figure and its word side by side, zeros left out; a busy shift wraps to a second line. */
+  .dashboard-stage .fleet-summary { top: 8px; right: 8px; left: 8px; flex-wrap: wrap; gap: 2px; overflow: hidden; border-radius: 12px; padding: 3px; }
+  .fleet-summary-item { display: flex; min-width: 0; min-height: 28px; align-items: baseline; gap: 4px; border-radius: 9px; padding: 4px 8px; }
+  .fleet-summary-item strong { font-size: .9375rem; }
   .fleet-summary-item span { font-size: .6875rem; }
   /* The longest wait is on the trucks' own cards. */
-  .fleet-summary-wait { display: none; }
+  .fleet-summary-wait, .fleet-summary-quiet { display: none; }
   /* Three blocks on one 8 px grid (owner, 27.11): summary, «Адрес / Маршрут / Auftrag» edge to edge, then the map buttons, 44 px high. */
-  .dashboard-stage .map-zoom, .dashboard-stage .map-layers { top: 168px; }
+  .dashboard-stage .map-zoom, .dashboard-stage .map-layers { top: calc(74px + var(--summary-height, 36px)); }
   .dashboard-stage .map-zoom button { width: 42px; height: 42px; }
   .dashboard-stage .map-layers .map-layer-button { min-width: 44px; height: 44px; }
   .dashboard-stage .map-layers .map-segment button { height: 34px; padding: 0 12px; }
-  .dashboard-stage .map-action-dock { top: 110px; right: 8px; left: 8px; width: auto; }
+  .dashboard-stage .map-action-dock { top: calc(16px + var(--summary-height, 36px)); right: 8px; left: 8px; width: auto; }
   .dashboard-stage .map-action-bar { width: 100%; }
   .dashboard-stage .map-action-bar button { flex: 1; height: 40px; gap: 6px; font-size: .875rem; }
-  .dashboard-stage .map-traffic-legend { top: 220px; }
+  .dashboard-stage .map-traffic-legend { top: calc(126px + var(--summary-height, 36px)); }
 }
