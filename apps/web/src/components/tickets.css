@@ -11,3 +11,6 @@
 .tickets-done summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .tickets-done .termin-digest-list { margin-top: 6px; }
 .tickets-form { border: 1px solid var(--b-default); border-radius: 10px; padding: 8px; }
+.tickets .termin-digest-head { flex-wrap: wrap; }
+/* Phone: the title keeps its line, «Сообщить о проблеме» takes the next one whole. */
+@media (max-width: 767px) { .tickets-head > .secondary-button { order: 1; flex: 1 1 100%; justify-content: center; } .tickets-actions > * { flex: 1 1 auto; } }
