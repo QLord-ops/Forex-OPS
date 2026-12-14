@@ -26,6 +26,7 @@ import type { AlertNotification } from '../lib/alerts'
 import { getRoutePreview, setRoutePreview, subscribeRoutePreview } from '../lib/route-preview'
 import { etaText, routeProgress, type StopState } from '../lib/route-progress'
 import { currentStopOf, terminOf } from '../lib/tours'
+import { terminMissingStore, useMissingTermins } from '../lib/termin-missing'
 import { stopEta, stopTerminLabel } from '../lib/stop-times'
 import { classNames, formatDateTime, formatDurationMinutes, formatTime, placeName, shortAddress, statusLabel, stopTypeLabel } from '../lib/format'
 import { drivingDayText } from '../lib/driving-day'
@@ -366,22 +367,27 @@ export function DashboardPage() {
 
 /** The shift at a glance above the map: each figure filters the list where a filter exists. */
 function FleetSummary({ rows, decisions, filter, onFilter }: { rows: DashboardVehicle[]; decisions: number; filter: FleetFilter; onFilter: (value: FleetFilter) => void }) {
+  const missing = useMissingTermins()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer) }, [])
   const late = rows.filter((row) => runsLate(row)).length
   const atStop = rows.filter((row) => vehicleStatus(row).tone === 'stop').length
   const termin = rows.filter((row) => terminToday(row)).length
+  const noTermin = new Set(missing.items.map((item) => item.vehicleId)).size
   const longest = rows.reduce((max, row) => vehicleStatus(row).tone === 'stop' && row.dwellMinutes ? Math.max(max, row.dwellMinutes) : max, 0)
-  const items: Array<{ value: string; label: string; tone?: string; filter?: FleetFilter; title?: string }> = [
+  const items: Array<{ value: string; label: string; tone?: string; filter?: FleetFilter; open?: () => void; pressed?: boolean; title?: string }> = [
     { value: String(rows.length), label: 'машин', filter: 'ALL' },
     { value: String(late), label: 'опаздывает', tone: late ? 'late' : undefined, filter: 'LATE', title: 'ETA позже Termin или задержка в пути' },
     { value: String(atStop), label: 'на точке', tone: atStop ? 'stop' : undefined, filter: 'AT_STOP' },
     { value: String(termin), label: 'Termin сегодня', tone: termin ? 'termin' : undefined, filter: 'TERMIN' },
+    { value: String(noTermin), label: 'Termin нет', tone: noTermin ? 'late' : undefined, open: terminMissingStore.open, pressed: missing.open, title: 'Машины, у которых заказчик ещё не прислал обязательный Termin. Открыть список' },
     { value: String(decisions), label: decisions === 1 ? 'вопрос' : 'вопросов', tone: decisions ? 'late' : undefined, filter: 'DECIDE' },
     { value: longest ? formatDurationMinutes(Math.round(longest)) : '–', label: 'дольше всех на точке', tone: longest >= 120 ? 'late' : longest ? 'stop' : undefined }
   ]
   return <div className="fleet-summary" role="group" aria-label="Смена: сводка">
-    {items.map((item) => item.filter
+    {items.map((item) => item.open
+      ? <button key={item.label} type="button" className={classNames('fleet-summary-item', item.tone && `fleet-summary-${item.tone}`)} aria-pressed={item.pressed} onClick={item.open} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></button>
+      : item.filter
       ? <button key={item.label} type="button" className={classNames('fleet-summary-item', item.tone && `fleet-summary-${item.tone}`)} aria-pressed={filter === item.filter} onClick={() => onFilter(item.filter!)} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></button>
       : <span key={item.label} className={classNames('fleet-summary-item', item.tone && `fleet-summary-${item.tone}`)} title={item.title}><strong>{item.value}</strong><span>{item.label}</span></span>)}
     <time className="fleet-summary-clock" dateTime={new Date(now).toISOString()}>{new Intl.DateTimeFormat('ru-RU', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(now).replace(',', ' ·')}</time>

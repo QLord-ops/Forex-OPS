@@ -290,7 +290,7 @@ button.fleet-summary-item:focus-visible { outline: 2px solid var(--focus); outli
   .fleet-summary-item span { font-size: .625rem; }
 }
 /* A small laptop: the longest wait is on the trucks' own cards, the summary ends before the map buttons. */
-@media (min-width: 768px) and (max-width: 1340px) { .fleet-summary > :nth-child(6) { display: none; } }
+@media (min-width: 768px) and (max-width: 1340px) { .fleet-summary > :nth-child(7) { display: none; } }
 /* With the truck card open the summary has no room next to the map controls below a wide screen. */
 @media (min-width: 768px) and (max-width: 1700px) {
   .dashboard-stage:has(.truck-card) .fleet-summary { display: none; }

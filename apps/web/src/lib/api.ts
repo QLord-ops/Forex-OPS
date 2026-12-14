@@ -1,3 +1,4 @@
+import type { MissingTermin } from './termin-missing'
 import type {
   CustomerNotice,
   Coordinate,
@@ -351,6 +352,8 @@ export const api = {
     request<AppointmentAnalysis>('/appointments/from-document', { method: 'POST', body: JSON.stringify(payload) }),
   savePendingAppointment: (payload: { fingerprint: string; document: AppointmentDocument }) =>
     request<{ id: string; status: string }>('/appointments/pending', { method: 'POST', body: JSON.stringify(payload) }),
+  /** Required Termine that have not come yet, for the trucks this person looks after, and when the reminder comes up. */
+  missingTermins: () => request<{ slots: string[]; items: MissingTermin[] }>('/termin/missing'),
   pendingAppointments: () => request<{ items: PendingAppointment[] }>('/appointments/pending'),
   /** «Сообщить заказчику»: records that the dispatcher sent the delay letter from their own mail program. */
   recordCustomerNotice: (vehicleId: string, input: { tourId: string; stopId: string; channel: 'EMAIL' | 'COPY'; etaAt: string | null; delayMinutes: number | null; recipients: number }) =>

@@ -82,6 +82,7 @@ import { registerOrderDocumentRoutes, registerOrderReparseRoute } from './routes
 import { ImportHealth } from './services/import-stats.js';
 import { CustomerService, isMine } from './services/customers.js';
 import { PushService } from './services/push.js';
+import { TERMIN_DIGEST_SLOTS, TerminDigestService } from './services/termin-digest.js';
 import { registerPushRoutes } from './routes/push.js';
 import { resolveImportCustomer, vehicleKey, type ImportCustomer } from './services/customer-resolver.js';
 import { scoreDraft } from './services/field-confidence.js';
@@ -148,6 +149,7 @@ const telemetryRetention = new TelemetryRetention(prisma);
 const importLearning = new ImportLearningService(prisma, addressRules);
 const customerService = new CustomerService(prisma);
 const pushService = new PushService(prisma);
+const terminDigest = new TerminDigestService(prisma);
 
 /** The trucks whose notifications reach this person: a dispatcher's own, every truck for an admin and the shared login. */
 async function visibleTo(dispatcherId: string | null | undefined, scope: VisibilityScope = 'ALL'): Promise<(vehicleId: string) => boolean> {
@@ -681,6 +683,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
       await tickStep('alerts', () => refreshAllAlerts());
       await tickStep('traffic', () => trafficService.tick());
       await tickStep('dailyStatus', () => dailyStatus.runIfDue(new Date()));
+      await tickStep('terminDigest', () => terminDigest.runIfDue((build, at) => pushService.broadcast(build, (dispatcherId) => visibleTo(dispatcherId, 'MINE'), at)));
       await tickStep('dailyDistance', () => dailyDistance.run(new Date()));
       await tickStep('stopJournal', () => stopJournal.run(new Date()));
       await tickStep('tourDistance', () => tourDistance.run(new Date()));
@@ -782,6 +785,12 @@ export async function buildApp(options: BuildAppOptions = {}) {
     // A dispatcher gets their own trucks whatever is asked; `mine` is the admin hiding every line but their own.
     const visible = await visibleTo(request.dispatcherSession?.dispatcherId, scope === 'mine' ? 'MINE' : 'ALL');
     return { notifications: notifications.filter((notification) => visible(notification.vehicleId)) };
+  });
+  // Required Termine that have not come yet: everybody, the admin too, gets only the trucks they look after (owner, 14.12.2026).
+  app.get('/termin/missing', async (request) => {
+    const now = new Date();
+    const visible = await visibleTo(request.dispatcherSession?.dispatcherId, 'MINE');
+    return { slots: TERMIN_DIGEST_SLOTS, items: (await terminDigest.missing(now)).filter((row) => visible(row.vehicleId)) };
   });
   app.post('/notifications/:id/ack', async (request) => {
     const { id } = z.object({ id: z.string() }).parse(request.params);

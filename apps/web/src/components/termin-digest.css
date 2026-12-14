@@ -1,0 +1,30 @@
+/* The Termin reminder: top centre on every page, over the map and its panels, under the dialogs. */
+.termin-digest { position: fixed; z-index: 65; top: 12px; left: 50%; display: grid; width: min(520px, calc(100vw - 16px)); max-height: calc(100dvh - 24px); grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; transform: translateX(-50%); border: 1px solid var(--b-default); border-radius: 14px; background: var(--s-card); padding: 12px; color: var(--t-primary); box-shadow: var(--shadow-float); animation: termin-digest-in .18s ease-out; }
+@keyframes termin-digest-in { from { opacity: 0; transform: translate(-50%, -12px); } }
+@media (prefers-reduced-motion: reduce) { .termin-digest { animation: none; } }
+.termin-digest-head { display: flex; align-items: center; gap: 8px; color: var(--st-late); }
+.termin-digest-head h2 { flex: 1; margin: 0; color: var(--t-primary); font-size: .9375rem; font-weight: 600; }
+.termin-digest-slot { color: var(--t-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.termin-digest-list { display: grid; gap: 8px; margin: 0; padding: 0; overflow-y: auto; list-style: none; overscroll-behavior: contain; }
+.termin-digest-list > li { display: grid; gap: 6px; border: 1px solid var(--b-default); border-radius: 10px; padding: 8px; }
+.termin-digest-truck { display: flex; align-items: baseline; gap: 8px; justify-self: start; border-radius: 6px; font-size: .875rem; font-weight: 600; }
+.termin-digest-truck span { color: var(--t-muted); font-size: .75rem; font-weight: 400; }
+.termin-digest-truck:hover { text-decoration: underline; }
+.termin-digest-truck:focus-visible, .termin-digest-letter input:focus-visible, .termin-digest-letter textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.termin-digest-stop { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; }
+.termin-digest-stop p { display: grid; gap: 1px; margin: 0; min-width: 0; }
+.termin-digest-stop p strong { font-size: .8125rem; font-weight: 500; overflow-wrap: anywhere; }
+.termin-digest-stop p span { color: var(--t-muted); font-size: .75rem; overflow-wrap: anywhere; }
+.termin-digest-letter { display: grid; grid-column: 1 / -1; gap: 6px; }
+.termin-digest-letter label { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 8px; font-size: .75rem; }
+.termin-digest-letter label:has(textarea) { grid-template-columns: minmax(0, 1fr); }
+.termin-digest-letter label span { color: var(--t-muted); }
+.termin-digest-letter input, .termin-digest-letter textarea { width: 100%; border: 1px solid var(--b-default); border-radius: 8px; background: var(--s-card); padding: 5px 8px; color: var(--t-primary); font-size: .8125rem; }
+.termin-digest-letter textarea { resize: vertical; line-height: 1.45; }
+.termin-digest-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.termin-digest-done { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--st-go); font-size: .75rem; font-weight: 500; }
+.termin-digest-error { margin: 0; color: var(--st-late); font-size: .75rem; }
+.termin-digest-empty { margin: 0; color: var(--t-muted); font-size: .8125rem; }
+.termin-digest-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.termin-digest-foot p { margin: 0; color: var(--t-muted); font-size: .6875rem; line-height: 1.35; }
+@media (max-width: 767px) { .termin-digest-stop { grid-template-columns: minmax(0, 1fr); } .termin-digest-stop > button { justify-self: start; } }
