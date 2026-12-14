@@ -870,3 +870,31 @@ model TourDistance {
 
   @@index([vehicleId, startAt])
 }
+
+/// A problem OPS could not solve by itself: an Auftrag that was not read, fields left in doubt, or a dispatcher's report.
+model Ticket {
+  id String @id @default(cuid())
+  /// IMPORT_FAILED | IMPORT_DOUBT | MANUAL
+  kind String
+  /// OPEN | RESOLVED
+  status String @default("OPEN")
+  title String
+  description String?
+  /// What was wrong, without the document itself: warning codes, fields in doubt, file name.
+  detailsJson String @default("{}")
+  /// One open ticket per cause (a document read twice does not open a second one).
+  dedupKey String? @unique
+  documentId String?
+  vehicleId String?
+  createdByDispatcherId String?
+  resolvedByDispatcherId String?
+  resolvedAt DateTime?
+  /// The GitHub issue the ticket was handed to, once it was.
+  githubIssueNumber Int?
+  githubIssueUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([documentId])
+}
