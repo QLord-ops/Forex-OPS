@@ -9,10 +9,14 @@ import {
 } from "../src/services/simulation.js";
 
 describe("SimulationService calculations", () => {
-  it("enforces the 85 km/h speed cap", () => {
-    expect(calculateSimulatedDuration(170_000, 3600, 85)).toBe(7200);
-    expect(calculateSimulatedDuration(170_000, 3600, 120)).toBe(7200);
-    expect(calculateSimulatedDuration(170_000, 9300, 85)).toBe(9300);
+  it("never lets a truck average more than 75 km/h over a leg, whatever the router or its own limit says", () => {
+    expect(calculateSimulatedDuration(150_000, 3600, 85)).toBe(7200);
+    expect(calculateSimulatedDuration(150_000, 3600, 120)).toBe(7200);
+    // The owner's case of 15.12: 409 km came out as 4 h 58 min, an average of 82 km/h.
+    expect(calculateSimulatedDuration(409_000, 4 * 3600 + 58 * 60, 85)).toBe(19_632);
+    // A slower truck keeps its own limit, a slower road keeps the router's time.
+    expect(calculateSimulatedDuration(120_000, 3600, 60)).toBe(7200);
+    expect(calculateSimulatedDuration(150_000, 9300, 85)).toBe(9300);
     expect(calculateSimulatedDuration(0, 9300, 85)).toBe(0);
   });
 

@@ -6,7 +6,7 @@ import type { PlaceSearch } from './address-check.js';
 import type { TrafficRouteResult, TrafficSection, TruckRouteProfile } from './traffic-routing.js';
 import { snapshotVehicleClock } from './tours.js';
 import { applyStopTime, createInitialClockState, forecastDrive, type ClockState, type VehicleClockSegment } from './vehicle-clock.js';
-import { calculateSimulatedDuration } from './simulation.js';
+import { AVERAGE_SPEED_LIMIT_KMH, calculateSimulatedDuration } from './simulation.js';
 import { ClockEngine, forecastEta, WebfleetEngine, type DriveEngine, type DriverEtaInput } from './termin-planner.js';
 
 const date = z.string().datetime({ offset: true });
@@ -278,8 +278,9 @@ export class RouteScenarioService {
         if (routeNote) warnings.add(routeNote);
         appendTraffic(trafficSegments, route, appendGeometry(geometry, route.geometry));
         distanceMeters += route.distanceMeters;
-        seconds = route.durationSeconds;
-        legs.push({ from: index ? input.stops[index - 1].address : input.originAddress!, to: stop.address, options: routeOptions(index, route, option => option.durationSeconds) });
+        // No truck is chosen, but a truck will drive it: the same average limit as every other ETA.
+        seconds = calculateSimulatedDuration(route.distanceMeters, route.durationSeconds, AVERAGE_SPEED_LIMIT_KMH);
+        legs.push({ from: index ? input.stops[index - 1].address : input.originAddress!, to: stop.address, options: routeOptions(index, route, option => calculateSimulatedDuration(option.distanceMeters, option.durationSeconds, AVERAGE_SPEED_LIMIT_KMH)) });
       }
       const deadline = stop.appointmentAt ? new Date(stop.appointmentAt) : stop.appointmentWindowEndAt ? new Date(stop.appointmentWindowEndAt) : null;
       const driveEarly = forecastEta(earlyEngine, seconds, early, deadline);

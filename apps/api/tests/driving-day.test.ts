@@ -78,7 +78,7 @@ describe('9 h of driving a day, the 10th hour only for a Termin', () => {
   it('the route builder shows the driving left at every stop and marks the 10th hour', async () => {
     const coords = { latitude: 52, longitude: 13 };
     // A driver starting a fresh day: 9 h 30 to the stop.
-    const route = vi.fn().mockResolvedValue({ geometry: [coords, coords], distanceMeters: 760_000, durationSeconds: 9.5 * H, provider: 'test' });
+    const route = vi.fn().mockResolvedValue({ geometry: [coords, coords], distanceMeters: 700_000, durationSeconds: 9.5 * H, provider: 'test' });
     const routing = { calculateRoute: route, calculateMultiStopRoute: route, geocode: vi.fn().mockResolvedValue({ ...coords, label: 'A', provider: 'test' }) };
     const scenario = new RouteScenarioService({} as PrismaClient, routing as never, vi.fn(), vi.fn());
     const plain = await scenario.calculate({ originAddress: 'Göttingen', startAt: now.toISOString(), stops: [{ address: 'Zimmern', type: 'UNLOAD' }] }, now);
