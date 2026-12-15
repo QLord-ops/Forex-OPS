@@ -24,13 +24,20 @@ export function calculatePolylineDistanceMeters(geometry: RouteGeometry): number
   }, 0);
 }
 
+/**
+ * The best average a loaded truck keeps over a leg (owner, 15.12.2026): the router lets it run at its 85 km/h limit
+ * the whole motorway, which gave 409 km in 4 h 58 min. Ramps, roadworks and hills cost the difference.
+ */
+export const AVERAGE_SPEED_LIMIT_KMH = 75;
+
+/** The drive time of a leg: the router's own time, but never faster than the average a truck really keeps. */
 export function calculateSimulatedDuration(
   distanceMeters: number,
   routingDurationSeconds: number,
   maxSpeedKmh: number
 ): number {
   if (distanceMeters <= 0) return 0;
-  const effectiveSpeed = Math.min(Math.max(maxSpeedKmh, 1), 85);
+  const effectiveSpeed = Math.min(Math.max(maxSpeedKmh, 1), AVERAGE_SPEED_LIMIT_KMH);
   const minDurationSeconds = distanceMeters / ((effectiveSpeed * 1000) / 3600);
   return Math.ceil(Math.max(routingDurationSeconds, minDurationSeconds));
 }
